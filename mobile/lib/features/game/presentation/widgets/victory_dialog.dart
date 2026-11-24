@@ -96,7 +96,7 @@ class VictoryDialog extends StatelessWidget {
               ),
               child: ClipOval(
                 child: Image.asset(
-                  AppAssets.logoJpeg,
+                  AppAssets.logoPng,
                   fit: BoxFit.cover,
                   errorBuilder: (context, error, stackTrace) =>
                       const Icon(Icons.casino, color: AppColors.gold),

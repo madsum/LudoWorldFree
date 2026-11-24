@@ -404,13 +404,10 @@ class _GuestSetupDialogState extends ConsumerState<GuestSetupDialog> {
     });
 
     try {
-      final result = await FilePicker.pickFiles(
+      final file = await FilePicker.pickFile(
         type: FileType.custom,
         allowedExtensions: const ['png', 'jpg', 'jpeg', 'webp'],
-        allowMultiple: false,
       );
-      final file =
-          result == null || result.files.isEmpty ? null : result.files.first;
       if (file == null) return;
 
       final extension = file.extension?.toLowerCase();
@@ -419,8 +416,7 @@ class _GuestSetupDialogState extends ConsumerState<GuestSetupDialog> {
         return;
       }
 
-      // file.bytes is populated directly by file_picker (no withReadStream).
-      final bytes = file.bytes ?? await file.xFile.readAsBytes();
+      final bytes = await file.readAsBytes();
       if (bytes.isEmpty) {
         _setAvatarError('The selected file could not be read.');
         return;

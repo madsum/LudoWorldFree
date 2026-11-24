@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_svg/flutter_svg.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -79,21 +78,15 @@ class LoginScreen extends ConsumerWidget {
                           ],
                         ),
                         child: ClipOval(
-                          child: SvgPicture.asset(
-                            AppAssets.logoSvg,
+                          child: Image.asset(
+                            AppAssets.logoPng,
                             width: isTablet ? 110 : 88,
                             height: isTablet ? 110 : 88,
                             fit: BoxFit.cover,
-                            placeholderBuilder: (context) => Image.asset(
-                              AppAssets.logoJpeg,
-                              width: isTablet ? 110 : 88,
-                              height: isTablet ? 110 : 88,
-                              fit: BoxFit.cover,
-                              errorBuilder: (context, error, stackTrace) => const Icon(
-                                Icons.casino_rounded,
-                                size: 52,
-                                color: AppColors.gold,
-                              ),
+                            errorBuilder: (context, error, stackTrace) => const Icon(
+                              Icons.casino_rounded,
+                              size: 52,
+                              color: AppColors.gold,
                             ),
                           ),
                         ),

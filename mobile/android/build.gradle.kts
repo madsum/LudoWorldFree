@@ -16,16 +16,6 @@ subprojects {
     project.layout.buildDirectory.value(newSubprojectBuildDir)
 }
 
-// file_picker 11 skips KGP on AGP 9; keep it enabled while built-in Kotlin is
-// disabled for compatibility with the other Flutter plugins.
-subprojects {
-    if (name == "file_picker") {
-        pluginManager.withPlugin("com.android.library") {
-            pluginManager.apply("org.jetbrains.kotlin.android")
-        }
-    }
-}
-
 subprojects {
     project.evaluationDependsOn(":app")
 }

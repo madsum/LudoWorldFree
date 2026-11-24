@@ -199,8 +199,6 @@ class _FriendChatDialogState extends ConsumerState<FriendChatDialog> {
     if (_sending) return;
     try {
       final selection = await FilePicker.pickFiles(
-        allowMultiple: true,
-        withData: true,
         type: FileType.custom,
         allowedExtensions: const [
           'jpg',
@@ -226,25 +224,22 @@ class _FriendChatDialogState extends ConsumerState<FriendChatDialog> {
           'webm',
         ],
       );
-      if (selection == null || selection.files.isEmpty || !mounted) return;
-      if (selection.files.length > 10) {
+      if (selection.isEmpty || !mounted) return;
+      if (selection.length > 10) {
         setState(() => _error = 'You can attach up to 10 files per message.');
         return;
       }
-      final totalBytes = selection.files.fold<int>(
-        0,
-        (total, file) => total + file.size,
-      );
+      final fileSizes = <int>[];
+      for (final file in selection) {
+        fileSizes.add(await file.length() ?? 0);
+      }
+      final totalBytes = fileSizes.fold<int>(0, (total, size) => total + size);
       if (totalBytes > 20 * 1024 * 1024) {
         setState(
             () => _error = 'Files in one message must total 20 MB or less.');
         return;
       }
-      final invalidFile = selection.files.firstWhere(
-        (file) => file.size <= 0 || file.size > 20 * 1024 * 1024,
-        orElse: () => PlatformFile(name: '', size: 0),
-      );
-      if (invalidFile.name.isNotEmpty) {
+      if (fileSizes.any((size) => size <= 0 || size > 20 * 1024 * 1024)) {
         setState(() => _error = 'Each file must be smaller than 20 MB.');
         return;
       }
@@ -257,8 +252,8 @@ class _FriendChatDialogState extends ConsumerState<FriendChatDialog> {
         _error = null;
       });
       final attachments = <Map<String, dynamic>>[];
-      for (final file in selection.files) {
-        final bytes = file.bytes ?? await file.xFile.readAsBytes();
+      for (final file in selection) {
+        final bytes = await file.readAsBytes();
         final contentType = _contentTypeFor(file.extension);
         if (bytes.isEmpty || contentType == null) {
           throw StateError('This file type could not be prepared for upload.');

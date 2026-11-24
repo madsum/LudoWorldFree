@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_svg/flutter_svg.dart';
 import '../../../../core/constants/app_assets.dart';
 import '../../../../core/constants/app_colors.dart';
 
@@ -23,21 +22,15 @@ class LobbyCenterGraphic extends StatelessWidget {
         ],
       ),
       child: ClipOval(
-        child: SvgPicture.asset(
-          AppAssets.logoSvg,
+        child: Image.asset(
+          AppAssets.logoPng,
           width: 170,
           height: 170,
           fit: BoxFit.cover,
-          placeholderBuilder: (context) => Image.asset(
-            AppAssets.logoJpeg,
-            width: 170,
-            height: 170,
-            fit: BoxFit.cover,
-            errorBuilder: (context, error, stackTrace) => const Icon(
-              Icons.casino_rounded,
-              size: 80,
-              color: AppColors.gold,
-            ),
+          errorBuilder: (context, error, stackTrace) => const Icon(
+            Icons.casino_rounded,
+            size: 80,
+            color: AppColors.gold,
           ),
         ),
       ),
