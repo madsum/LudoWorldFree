@@ -17,6 +17,14 @@ class SecureStorageService {
     return _storage.read(key: 'pending_referral_code');
   }
 
+  Future<void> saveGameMusicTrack(String trackId) async {
+    await _storage.write(key: 'game_music_track', value: trackId);
+  }
+
+  Future<String?> getGameMusicTrack() async {
+    return _storage.read(key: 'game_music_track');
+  }
+
   Future<void> clearPendingReferralCode() async {
     await _storage.delete(key: 'pending_referral_code');
   }

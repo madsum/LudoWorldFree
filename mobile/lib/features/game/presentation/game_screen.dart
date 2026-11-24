@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:google_fonts/google_fonts.dart';
 import 'package:vibration/vibration.dart';
 
 import '../../../core/constants/app_colors.dart';
@@ -1112,7 +1113,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
                     ),
 
                   if (!isTwoPlayerMode && !gameState.isGameOver)
-                    _buildBackButtonRow(context),
+                    _buildBackButtonRow(context, audioService),
 
                   if (!isTwoPlayerMode)
                     Padding(
@@ -1164,7 +1165,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
                     ),
 
                   if (isTwoPlayerMode && !gameState.isGameOver)
-                    _buildBackButtonRow(context),
+                    _buildBackButtonRow(context, audioService),
 
                   // Main Interactive Ludo Board
                   Expanded(
@@ -1326,9 +1327,6 @@ class _GameScreenState extends ConsumerState<GameScreen>
                   ),
                 ),
 
-              if (!gameState.isGameOver)
-                _buildAudioFloatingButtons(audioService),
-
               // Victory Dialog (Shows ONLY after the Fullscreen Interstitial Ad completes and is dismissed)
               if (gameState.isGameOver && _readyToShowVictoryDialog)
                 Positioned.fill(
@@ -1384,53 +1382,122 @@ class _GameScreenState extends ConsumerState<GameScreen>
     );
   }
 
-  Widget _buildBackButtonRow(BuildContext context) => Padding(
+  Widget _buildBackButtonRow(
+    BuildContext context,
+    GameAudioService audioService,
+  ) =>
+      Padding(
         padding: const EdgeInsets.fromLTRB(12, 0, 12, 2),
         child: SizedBox(
-          height: 32,
-          child: Align(
-            alignment: Alignment.centerLeft,
-            child: _CompactBackButton(
-              onPressed: () => _confirmExitDialog(context),
-            ),
+          height: 44,
+          child: Row(
+            children: [
+              _CompactBackButton(
+                onPressed: () => _confirmExitDialog(context),
+              ),
+              const Spacer(),
+              _buildAudioButtons(context, audioService),
+            ],
           ),
         ),
       );
 
-  Widget _buildAudioFloatingButtons(GameAudioService audioService) =>
-      Positioned(
-        right: 10,
-        bottom: 128,
+  Widget _buildAudioButtons(
+    BuildContext context,
+    GameAudioService audioService,
+  ) =>
+      Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _FloatingAudioButton(
+            tooltip: audioService.musicEnabled ? 'Mute music' : 'Enable music',
+            icon: audioService.musicEnabled
+                ? Icons.music_note_rounded
+                : Icons.music_off_rounded,
+            isEnabled: audioService.musicEnabled,
+            onPressed: () => audioService.setMusicEnabled(
+              !audioService.musicEnabled,
+            ),
+          ),
+          const SizedBox(width: 8),
+          _FloatingAudioButton(
+            tooltip: 'Gameplay music: ${audioService.gameMusicTrack.label}',
+            icon: Icons.queue_music_rounded,
+            isEnabled: true,
+            onPressed: () => _chooseGameMusic(context, audioService),
+          ),
+          const SizedBox(width: 8),
+          _FloatingAudioButton(
+            tooltip: audioService.effectsEnabled
+                ? 'Mute sound effects'
+                : 'Enable sound effects',
+            icon: audioService.effectsEnabled
+                ? Icons.volume_up_rounded
+                : Icons.volume_off_rounded,
+            isEnabled: audioService.effectsEnabled,
+            onPressed: () => audioService.setEffectsEnabled(
+              !audioService.effectsEnabled,
+            ),
+          ),
+        ],
+      );
+
+  Future<void> _chooseGameMusic(
+    BuildContext context,
+    GameAudioService audioService,
+  ) async {
+    final selectedTrack = await showModalBottomSheet<GameMusicTrack>(
+      context: context,
+      backgroundColor: const Color(0xFF102447),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (sheetContext) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            _FloatingAudioButton(
-              tooltip:
-                  audioService.musicEnabled ? 'Mute music' : 'Enable music',
-              icon: audioService.musicEnabled
-                  ? Icons.music_note_rounded
-                  : Icons.music_off_rounded,
-              isEnabled: audioService.musicEnabled,
-              onPressed: () => audioService.setMusicEnabled(
-                !audioService.musicEnabled,
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 18, 20, 8),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  'GAMEPLAY MUSIC',
+                  style: GoogleFonts.poppins(
+                    color: AppColors.gold,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 0.8,
+                  ),
+                ),
               ),
             ),
+            for (final track in GameMusicTrack.values)
+              ListTile(
+                leading: Icon(
+                  track == audioService.gameMusicTrack
+                      ? Icons.radio_button_checked_rounded
+                      : Icons.radio_button_off_rounded,
+                  color: track == audioService.gameMusicTrack
+                      ? AppColors.gold
+                      : Colors.white54,
+                ),
+                title: Text(
+                  track.label,
+                  style: GoogleFonts.poppins(color: Colors.white),
+                ),
+                trailing: track == audioService.gameMusicTrack
+                    ? const Icon(Icons.check_rounded, color: AppColors.gold)
+                    : null,
+                onTap: () => Navigator.of(sheetContext).pop(track),
+              ),
             const SizedBox(height: 8),
-            _FloatingAudioButton(
-              tooltip: audioService.effectsEnabled
-                  ? 'Mute sound effects'
-                  : 'Enable sound effects',
-              icon: audioService.effectsEnabled
-                  ? Icons.volume_up_rounded
-                  : Icons.volume_off_rounded,
-              isEnabled: audioService.effectsEnabled,
-              onPressed: () => audioService.setEffectsEnabled(
-                !audioService.effectsEnabled,
-              ),
-            ),
           ],
         ),
-      );
+      ),
+    );
+    if (selectedTrack != null) {
+      await audioService.setGameMusicTrack(selectedTrack);
+    }
+  }
 
   Widget _chatAttachedToPlayerCard({
     required Widget card,

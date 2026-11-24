@@ -1340,6 +1340,40 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     audio.setMusicEnabled(enabled);
                   },
                 ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 8, 12),
+                  child: DropdownButtonFormField<GameMusicTrack>(
+                    key: ValueKey(audio.gameMusicTrack),
+                    initialValue: audio.gameMusicTrack,
+                    dropdownColor: AppColors.bgNavy,
+                    style: GoogleFonts.poppins(color: Colors.white),
+                    decoration: InputDecoration(
+                      labelText: 'Gameplay music',
+                      labelStyle: GoogleFonts.poppins(color: Colors.white70),
+                      prefixIcon: const Icon(Icons.queue_music_rounded,
+                          color: AppColors.gold),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: const BorderSide(color: Colors.white24),
+                      ),
+                      focusedBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: const BorderSide(color: AppColors.gold),
+                      ),
+                    ),
+                    items: GameMusicTrack.values
+                        .map((track) => DropdownMenuItem(
+                              value: track,
+                              child: Text(track.label),
+                            ))
+                        .toList(growable: false),
+                    onChanged: (track) {
+                      if (track != null) {
+                        unawaited(audio.setGameMusicTrack(track));
+                      }
+                    },
+                  ),
+                ),
                 SwitchListTile.adaptive(
                   contentPadding: EdgeInsets.zero,
                   secondary: const Icon(Icons.volume_up_rounded,

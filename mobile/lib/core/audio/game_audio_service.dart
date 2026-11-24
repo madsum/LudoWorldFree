@@ -4,68 +4,235 @@ import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../storage/secure_storage_service.dart';
+
 final gameAudioServiceProvider =
     ChangeNotifierProvider<GameAudioService>((ref) {
-  return GameAudioService();
+  return GameAudioService(ref.read(secureStorageServiceProvider));
 });
 
+enum GameMusicTrack {
+  arcade('arcade', 'Arcade', 'audio/arcade-game-bg-sound.m4a'),
+  intense('intense', 'Intense', 'audio/intense-game-bg-sound.m4a'),
+  classic('classic', 'Classic', 'audio/classic--game-bg-sound.m4a');
+
+  const GameMusicTrack(this.id, this.label, this.assetPath);
+
+  final String id;
+  final String label;
+  final String assetPath;
+
+  static GameMusicTrack? fromId(String? id) {
+    for (final track in values) {
+      if (track.id == id) return track;
+    }
+    return null;
+  }
+}
+
 class GameAudioService extends ChangeNotifier {
+  GameAudioService(this._storage) {
+    _settingsReady = _loadSavedGameMusicTrack();
+  }
+
   final AudioPlayer _musicPlayer = AudioPlayer();
   final AudioPlayer _effectPlayer = AudioPlayer();
+  final SecureStorageService _storage;
+  final AudioContext _mixingAudioContext = AudioContext(
+    android: const AudioContextAndroid(audioFocus: AndroidAudioFocus.none),
+  );
 
   bool _musicEnabled = true;
   bool _effectsEnabled = true;
+  bool _playingGameMusic = false;
+  bool _musicShouldBePlaying = false;
+  bool _musicWatchdogRunning = false;
+  bool _musicOperationPending = false;
+  Duration? _lastMusicPosition;
+  int _stalledMusicChecks = 0;
   String? _currentMusic;
+  GameMusicTrack _gameMusicTrack = GameMusicTrack.arcade;
   bool _disposed = false;
   int _musicRequestId = 0;
+  int _gameMusicTrackRevision = 0;
+  Future<void> _musicQueue = Future<void>.value();
+  Timer? _musicWatchdog;
+  late final Future<void> _settingsReady;
 
   bool get musicEnabled => _musicEnabled;
   bool get effectsEnabled => _effectsEnabled;
+  GameMusicTrack get gameMusicTrack => _gameMusicTrack;
 
-  Future<void> playWaitingMusic() =>
-      _playMusic('audio/online-search-waiting.m4a');
+  Future<void> playWaitingMusic() {
+    _playingGameMusic = false;
+    _musicShouldBePlaying = true;
+    return _playMusic('audio/online-search-waiting.m4a');
+  }
 
-  Future<void> playGameMusic() => _playMusic('audio/game-background-music.m4a');
+  Future<void> playGameMusic() async {
+    await _settingsReady;
+    if (_disposed) return;
+    _playingGameMusic = true;
+    _musicShouldBePlaying = true;
+    await _playMusic(_gameMusicTrack.assetPath);
+  }
 
-  Future<void> _playMusic(String asset) async {
+  Future<void> setGameMusicTrack(GameMusicTrack track) async {
+    if (_gameMusicTrack == track) return;
+    _gameMusicTrackRevision++;
+    _gameMusicTrack = track;
+    notifyListeners();
+    try {
+      await _storage.saveGameMusicTrack(track.id);
+    } catch (error) {
+      debugPrint('Could not save game music selection: $error');
+    }
+    if (_playingGameMusic && !_disposed) {
+      await _playMusic(track.assetPath);
+    }
+  }
+
+  Future<void> _loadSavedGameMusicTrack() async {
+    try {
+      final savedTrackId = await _storage.getGameMusicTrack();
+      final savedTrack = GameMusicTrack.fromId(savedTrackId);
+      if (savedTrack == null || _gameMusicTrackRevision != 0 || _disposed) {
+        return;
+      }
+      _gameMusicTrack = savedTrack;
+      notifyListeners();
+      if (_playingGameMusic) await _playMusic(savedTrack.assetPath);
+    } catch (error) {
+      debugPrint('Could not load saved game music selection: $error');
+    }
+  }
+
+  Future<void> _playMusic(String asset) {
     final requestId = ++_musicRequestId;
     _currentMusic = asset;
+    _musicOperationPending = true;
+    _lastMusicPosition = null;
+    _stalledMusicChecks = 0;
+    return _enqueueMusicOperation(() async {
+      try {
+        await _musicPlayer.stop();
+        if (requestId != _musicRequestId || !_musicEnabled || _disposed) return;
+        // Effects and music use separate native players. Without disabling
+        // Android audio focus, an effect can permanently pause the music
+        // player's MediaPlayer when the effect finishes.
+        await _musicPlayer.setAudioContext(_mixingAudioContext);
+        await _musicPlayer.setReleaseMode(ReleaseMode.loop);
+        if (requestId != _musicRequestId || !_musicEnabled || _disposed) return;
+        await _musicPlayer.play(AssetSource(asset));
+        if (requestId == _musicRequestId && _musicShouldBePlaying) {
+          _startMusicWatchdog();
+        }
+      } catch (error) {
+        debugPrint('Could not play music $asset: $error');
+      } finally {
+        if (requestId == _musicRequestId) _musicOperationPending = false;
+      }
+    });
+  }
+
+  void _startMusicWatchdog() {
+    _musicWatchdog ??= Timer.periodic(const Duration(seconds: 1), (_) {
+      unawaited(_checkMusicPlayback());
+    });
+  }
+
+  Future<void> _checkMusicPlayback() async {
+    if (_musicWatchdogRunning ||
+        !_musicShouldBePlaying ||
+        !_musicEnabled ||
+        _disposed ||
+        _musicOperationPending ||
+        _currentMusic == null) {
+      return;
+    }
+    _musicWatchdogRunning = true;
     try {
-      await _musicPlayer.stop();
-      if (requestId != _musicRequestId || !_musicEnabled || _disposed) return;
-      await _musicPlayer.setReleaseMode(ReleaseMode.loop);
-      if (requestId != _musicRequestId || !_musicEnabled || _disposed) return;
-      await _musicPlayer.play(AssetSource(asset));
+      final position = await _musicPlayer.getCurrentPosition();
+      final duration = await _musicPlayer.getDuration();
+      if (!_musicShouldBePlaying || !_musicEnabled || _disposed) return;
+
+      if (position == null) {
+        _stalledMusicChecks++;
+      } else {
+        final previousPosition = _lastMusicPosition;
+        final loopedToStart = previousPosition != null &&
+            duration != null &&
+            previousPosition > duration - const Duration(seconds: 2) &&
+            position < const Duration(seconds: 2);
+        final advanced = previousPosition == null ||
+            position > previousPosition + const Duration(milliseconds: 150) ||
+            loopedToStart;
+        _stalledMusicChecks = advanced ? 0 : _stalledMusicChecks + 1;
+        _lastMusicPosition = position;
+      }
+
+      // The Android player can remain marked as "playing" after another
+      // audio player steals focus and pauses its native MediaPlayer. Detect
+      // that by checking that playback position continues to advance.
+      if (_stalledMusicChecks >= 4) {
+        final asset = _currentMusic;
+        if (asset != null) await _playMusic(asset);
+      }
     } catch (error) {
-      debugPrint('Could not play music $asset: $error');
+      debugPrint('Could not check music playback: $error');
+    } finally {
+      _musicWatchdogRunning = false;
     }
   }
 
-  Future<void> stopMusic() async {
-    _musicRequestId++;
+  Future<void> _enqueueMusicOperation(Future<void> Function() operation) {
+    final next = _musicQueue.then((_) => operation());
+    _musicQueue = next.catchError((Object error) {
+      debugPrint('Music player operation failed: $error');
+    });
+    return next;
+  }
+
+  Future<void> stopMusic() {
+    final requestId = ++_musicRequestId;
+    _playingGameMusic = false;
+    _musicShouldBePlaying = false;
+    _musicWatchdog?.cancel();
+    _musicWatchdog = null;
+    _lastMusicPosition = null;
+    _stalledMusicChecks = 0;
     _currentMusic = null;
-    try {
-      await _musicPlayer.stop();
-    } catch (error) {
-      debugPrint('Could not stop music: $error');
-    }
+    return _enqueueMusicOperation(() async {
+      if (requestId != _musicRequestId) return;
+      try {
+        await _musicPlayer.stop();
+      } catch (error) {
+        debugPrint('Could not stop music: $error');
+      }
+    });
   }
 
-  Future<void> pauseMusic() async {
-    try {
-      await _musicPlayer.pause();
-    } catch (error) {
-      debugPrint('Could not pause music: $error');
-    }
+  Future<void> pauseMusic() {
+    final requestId = ++_musicRequestId;
+    _musicShouldBePlaying = false;
+    _musicWatchdog?.cancel();
+    _musicWatchdog = null;
+    _lastMusicPosition = null;
+    _stalledMusicChecks = 0;
+    return _enqueueMusicOperation(() async {
+      if (requestId != _musicRequestId) return;
+      try {
+        await _musicPlayer.pause();
+      } catch (error) {
+        debugPrint('Could not pause music: $error');
+      }
+    });
   }
 
   Future<void> resumeMusic() async {
     if (!_musicEnabled || _currentMusic == null || _disposed) return;
-    try {
-      await _musicPlayer.resume();
-    } catch (error) {
-      debugPrint('Could not resume music: $error');
-    }
+    _musicShouldBePlaying = true;
+    await _playMusic(_currentMusic!);
   }
 
   Future<void> setMusicEnabled(bool enabled) async {
@@ -74,7 +241,10 @@ class GameAudioService extends ChangeNotifier {
     notifyListeners();
     if (enabled) {
       final asset = _currentMusic;
-      if (asset != null) await _playMusic(asset);
+      if (asset != null) {
+        _musicShouldBePlaying = true;
+        await _playMusic(asset);
+      }
     } else {
       await pauseMusic();
     }
@@ -102,6 +272,7 @@ class GameAudioService extends ChangeNotifier {
     try {
       await _effectPlayer.stop();
       if (!_effectsEnabled || _disposed) return;
+      await _effectPlayer.setAudioContext(_mixingAudioContext);
       await _effectPlayer.play(AssetSource(asset));
     } catch (error) {
       debugPrint('Could not play sound effect $asset: $error');
@@ -111,6 +282,8 @@ class GameAudioService extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _musicShouldBePlaying = false;
+    _musicWatchdog?.cancel();
     unawaited(_musicPlayer.dispose());
     unawaited(_effectPlayer.dispose());
     super.dispose();

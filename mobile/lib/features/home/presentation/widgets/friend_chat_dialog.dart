@@ -52,6 +52,7 @@ class _FriendChatDialogState extends ConsumerState<FriendChatDialog> {
   final _scrollController = ScrollController();
   List<Map<String, dynamic>> _messages = const [];
   Timer? _refreshTimer;
+  late final VoiceCallService _voiceCallService;
   bool _loading = true;
   bool _sending = false;
   bool _outgoingCallPending = false;
@@ -67,26 +68,30 @@ class _FriendChatDialogState extends ConsumerState<FriendChatDialog> {
   void initState() {
     super.initState();
     FriendChatDialog.openFriendIds.add(widget.friendId);
-    ref.read(voiceCallServiceProvider).addListener(_handleVoiceCallChanged);
+    _voiceCallService = ref.read(voiceCallServiceProvider);
+    _voiceCallService.addListener(_handleVoiceCallChanged);
     _loadMessages();
     _refreshTimer = Timer.periodic(
       const Duration(seconds: 5),
-      (_) => _loadMessages(silent: true),
+      (_) {
+        if (mounted) _loadMessages(silent: true);
+      },
     );
   }
 
   @override
   void dispose() {
     FriendChatDialog.openFriendIds.remove(widget.friendId);
-    ref.read(voiceCallServiceProvider).removeListener(_handleVoiceCallChanged);
     _refreshTimer?.cancel();
+    _voiceCallService.removeListener(_handleVoiceCallChanged);
     _messageController.dispose();
     _scrollController.dispose();
     super.dispose();
   }
 
   void _handleVoiceCallChanged() {
-    final currentCall = ref.read(voiceCallServiceProvider).call;
+    if (!mounted) return;
+    final currentCall = _voiceCallService.call;
     if (currentCall?.peerId != widget.friendId) {
       if (currentCall == null) _outgoingCallPending = false;
       return;
@@ -104,7 +109,9 @@ class _FriendChatDialogState extends ConsumerState<FriendChatDialog> {
   }
 
   Future<void> _loadMessages({bool silent = false}) async {
-    if (_playerId == null) {
+    if (!mounted) return;
+    final playerId = _playerId;
+    if (playerId == null) {
       if (mounted) {
         setState(() {
           _loading = false;
@@ -114,10 +121,11 @@ class _FriendChatDialogState extends ConsumerState<FriendChatDialog> {
       return;
     }
     try {
-      final response = await ref.read(apiClientProvider).get(
-            _messagesPath,
-            options: _playerOptions,
-          );
+      final apiClient = ref.read(apiClientProvider);
+      final response = await apiClient.get(
+        _messagesPath,
+        options: Options(headers: {'X-Player-ID': playerId}),
+      );
       final raw = response.data is Map ? response.data['messages'] : null;
       final messages = raw is List
           ? raw
