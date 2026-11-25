@@ -56,6 +56,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
       ValueNotifier<List<OnlineChatMessage>>(<OnlineChatMessage>[]);
   OnlineChatMessage? _latestChatMessage;
   Timer? _chatBubbleTimer;
+  Timer? _pawnWalkingSoundTimer;
   String? _typingPlayerId;
   Timer? _typingIndicatorTimer;
   Timer? _bellAlertTimer;
@@ -120,6 +121,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
           gameNotifier.applyRemoteGameState(
             Map<String, dynamic>.from(message['state'] as Map),
             revision: revision is num ? revision.toInt() : null,
+            force: message['type'] == 'game_state_sync',
           );
         } else if (message['type'] == 'chat' &&
             message['playerId'] is String &&
@@ -344,11 +346,20 @@ class _GameScreenState extends ConsumerState<GameScreen>
       (previous, next) {
         if (previous != null) {
           final audio = ref.read(gameAudioServiceProvider);
-          if ((next.isDiceRolling && !previous.isDiceRolling) ||
-              (next.turnPhase != GameTurnPhase.rollDice &&
-                  next.turnPhase != GameTurnPhase.animating &&
-                  next.lastRolledDiceValue != previous.lastRolledDiceValue)) {
+          final rolledThreeSixes = previous.consecutiveSixes == 2 &&
+              next.consecutiveSixes == 0 &&
+              next.lastRolledDiceValue == 6;
+          if (rolledThreeSixes) {
+            audio.playEffect('audio/three-6.mp3');
+          } else if (next.isDiceRolling && !previous.isDiceRolling) {
             audio.playEffect('audio/dice-rolling.mp3');
+          } else if (next.turnPhase != GameTurnPhase.rollDice &&
+              next.turnPhase != GameTurnPhase.animating &&
+              next.lastRolledDiceValue != null &&
+              next.lastRolledDiceValue != previous.lastRolledDiceValue) {
+            audio.playEffect(next.lastRolledDiceValue == 6
+                ? 'audio/six-rolled.mp3'
+                : 'audio/dice-rolling.mp3');
           }
 
           final move = next.lastMoveEvent;
@@ -356,6 +367,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
           if (move != null &&
               (previousMove == null ||
                   move.timestamp.isAfter(previousMove.timestamp))) {
+            _pawnWalkingSoundTimer?.cancel();
             final capture = next.lastCaptureEvent;
             final previousCapture = previous.lastCaptureEvent;
             final wasCaptured = capture != null &&
@@ -364,7 +376,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
             if (wasCaptured) {
               audio.playEffect('audio/pawn-killed.mp3');
             } else if (move.toStep == 56) {
-              audio.playEffect('audio/pawn-home.wav');
+              audio.playEffect('audio/pawn-home.mp3');
             } else {
               final globalTile = move.toStep >= 0 && move.toStep <= 50
                   ? (move.color.actualEntryTrackIndex + move.toStep) % 52
@@ -373,7 +385,11 @@ class _GameScreenState extends ConsumerState<GameScreen>
                   GameEngine.safeGlobalTiles.contains(globalTile)) {
                 audio.playEffect('audio/pawn-safe-star.wav');
               } else {
-                audio.playEffect('audio/pawn-move.m4a');
+                audio.playEffect('audio/pawn-walking.mp3');
+                _pawnWalkingSoundTimer = Timer(
+                  Duration(milliseconds: move.stepsCount * 130),
+                  () => audio.stopEffect('audio/pawn-walking.mp3'),
+                );
               }
             }
           }
@@ -556,6 +572,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
     WidgetsBinding.instance.removeObserver(this);
     _buddyRequestPollTimer?.cancel();
     _chatBubbleTimer?.cancel();
+    _pawnWalkingSoundTimer?.cancel();
     _typingIndicatorTimer?.cancel();
     _bellAlertTimer?.cancel();
     _bellAlertCooldownTimer?.cancel();

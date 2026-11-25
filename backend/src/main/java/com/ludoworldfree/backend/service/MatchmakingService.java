@@ -1046,6 +1046,12 @@ public class MatchmakingService {
             }
             int from = before.get(movedPawn);
             int to = after.get(movedPawn);
+            if (to >= 0 && to <= 55 && before.entrySet().stream().anyMatch(entry ->
+                    !entry.getKey().equals(movedPawn)
+                            && entry.getKey().startsWith(senderId + ":")
+                            && entry.getValue() == to)) {
+                throw invalidState();
+            }
             int expected = from == -1 && diceValue == 6 ? 0
                     : from >= 0 && from <= 55 && from + diceValue <= 56
                             ? from + diceValue : Integer.MIN_VALUE;
@@ -1211,13 +1217,56 @@ public class MatchmakingService {
         for (JsonNode player : state.path("players")) {
             if (!playerId.toString().equals(player.path("id").asText())) continue;
             for (JsonNode pawn : player.path("pawns")) {
+                int pawnId = pawn.path("id").asInt(-1);
                 int step = pawn.path("stepCount").asInt(-1);
-                if (step == -1 && diceValue == 6) return true;
-                if (step >= 0 && step <= 55 && step + diceValue <= 56) return true;
+                if (step == -1 && diceValue == 6
+                        && !hasOwnPawnAtStep(player, 0, pawnId)) return true;
+                int targetStep = step + diceValue;
+                if (step >= 0 && step <= 55 && targetStep <= 56
+                        && (targetStep == 56
+                            || !hasOwnPawnAtStep(player, targetStep, pawnId))) {
+                    return true;
+                }
             }
             return false;
         }
         return false;
+    }
+
+    private boolean hasOwnPawnAtStep(JsonNode player, int targetStep, int excludedPawnId) {
+        for (JsonNode pawn : player.path("pawns")) {
+            if (pawn.path("id").asInt(-1) != excludedPawnId
+                    && pawn.path("stepCount").asInt(-1) == targetStep) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private int adjustDiceForOwnPawnOverlap(String stateJson, UUID playerId, int diceValue) {
+        if (diceValue <= 1 || stateJson == null) return diceValue;
+        try {
+            JsonNode state = objectMapper.readTree(stateJson);
+            for (JsonNode player : state.path("players")) {
+                if (!playerId.toString().equals(player.path("id").asText())) continue;
+                for (JsonNode pawn : player.path("pawns")) {
+                    int pawnId = pawn.path("id").asInt(-1);
+                    int step = pawn.path("stepCount").asInt(-1);
+                    int targetStep = step == -1 && diceValue == 6
+                            ? 0
+                            : step >= 0 && step <= 55 && step + diceValue <= 56
+                                    ? step + diceValue : -1;
+                    if (targetStep >= 0 && targetStep <= 55
+                            && hasOwnPawnAtStep(player, targetStep, pawnId)) {
+                        return diceValue - 1;
+                    }
+                }
+                return diceValue;
+            }
+        } catch (Exception ignored) {
+            // Keep the fair raw roll if a room snapshot cannot be read.
+        }
+        return diceValue;
     }
 
     private Map<String, Integer> pawnPositions(JsonNode state) {
@@ -1318,7 +1367,9 @@ public class MatchmakingService {
                     "This online match has already ended.");
         }
         try {
-            int diceValue = diceRandom.nextInt(6) + 1;
+            int rawDiceValue = diceRandom.nextInt(6) + 1;
+            int diceValue = adjustDiceForOwnPawnOverlap(
+                    room.getLatestStateJson(), playerId, rawDiceValue);
             int result = room.issueDiceRoll(playerId, rollOpportunityId, diceValue);
             roomRepository.save(room);
             return result;

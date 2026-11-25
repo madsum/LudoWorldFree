@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../../core/audio/game_audio_service.dart';
 import '../../data/auth_repository_impl.dart';
 import '../../domain/auth_repository.dart';
 import '../../domain/user_model.dart';
@@ -39,13 +40,16 @@ class AuthState {
 final authControllerProvider =
     StateNotifierProvider<AuthController, AuthState>((ref) {
   final repository = ref.watch(authRepositoryProvider);
-  return AuthController(repository);
+  final audioService = ref.read(gameAudioServiceProvider);
+  return AuthController(repository, audioService);
 });
 
 class AuthController extends StateNotifier<AuthState> {
   final AuthRepository _repository;
+  final GameAudioService _audioService;
 
-  AuthController(this._repository) : super(const AuthState()) {
+  AuthController(this._repository, this._audioService)
+      : super(const AuthState()) {
     checkCurrentUser();
   }
 
@@ -216,7 +220,14 @@ class AuthController extends StateNotifier<AuthState> {
     }
   }
 
-  void applyUserUpdate(UserModel user) {
+  void applyUserUpdate(UserModel user, {bool playCoinSound = true}) {
+    final previousUser = state.user;
+    if (playCoinSound &&
+        previousUser != null &&
+        previousUser.id == user.id &&
+        user.coins > previousUser.coins) {
+      _audioService.playEffect('audio/coin-flying.mp3');
+    }
     state = AuthState(user: user, isLoading: false);
   }
 
@@ -233,7 +244,10 @@ class AuthController extends StateNotifier<AuthState> {
     if (current != null) {
       // Reflect the reward as soon as the animation finishes; storage and the
       // backend are allowed to complete afterward.
-      applyUserUpdate(current.copyWith(coins: current.coins + amount));
+      applyUserUpdate(
+        current.copyWith(coins: current.coins + amount),
+        playCoinSound: false,
+      );
     }
 
     try {
@@ -245,7 +259,10 @@ class AuthController extends StateNotifier<AuthState> {
         if (current != null) applyUserUpdate(current);
         return false;
       }
-      applyUserUpdate(updated);
+      if (current != null && updated.coins > current.coins) {
+        _audioService.playEffect('audio/coin-flying.mp3');
+      }
+      applyUserUpdate(updated, playCoinSound: false);
       return true;
     } catch (error) {
       debugPrint('Ad reward claim failed: $error');

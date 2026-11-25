@@ -22,10 +22,35 @@ class GameEngine {
     final movable = <PawnModel>[];
 
     for (final pawn in player.pawns) {
-      if (isPawnMoveValid(pawn, diceValue)) movable.add(pawn);
+      if (isPawnMoveValid(pawn, diceValue) &&
+          !wouldOverlapOwnPawn(player, pawn, diceValue)) {
+        movable.add(pawn);
+      }
     }
 
     return movable;
+  }
+
+  /// Lowers a roll by one when any legal move with that result would place a
+  /// pawn on a square already occupied by one of the same player's pawns.
+  static int adjustRollForOwnPawnOverlap(PlayerModel player, int diceValue) {
+    if (diceValue <= 1) return diceValue;
+    final wouldOverlap = player.pawns.any((pawn) =>
+        isPawnMoveValid(pawn, diceValue) &&
+        wouldOverlapOwnPawn(player, pawn, diceValue));
+    return wouldOverlap ? diceValue - 1 : diceValue;
+  }
+
+  static bool wouldOverlapOwnPawn(
+    PlayerModel player,
+    PawnModel pawn,
+    int diceValue,
+  ) {
+    if (!isPawnMoveValid(pawn, diceValue)) return false;
+    final targetStep = pawn.isYard ? 0 : pawn.stepCount + diceValue;
+    if (targetStep < 0 || targetStep > 55) return false;
+    return player.pawns.any((other) =>
+        other.id != pawn.id && other.isOnBoard && other.stepCount == targetStep);
   }
 
   /// Validates a move against the current pawn position and exact finish rule.

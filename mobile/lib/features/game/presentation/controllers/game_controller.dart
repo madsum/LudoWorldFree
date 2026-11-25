@@ -92,9 +92,12 @@ class GameNotifier extends StateNotifier<GameState> {
     state = state.copyWith(clearLocalPlayerId: true);
   }
 
-  void applyRemoteGameState(Map<String, dynamic> json, {int? revision}) {
+  void applyRemoteGameState(Map<String, dynamic> json,
+      {int? revision, bool force = false}) {
     if (!isOnlineMode) return;
-    if (revision != null && revision <= _lastOnlineStateRevision) return;
+    if (!force && revision != null && revision <= _lastOnlineStateRevision) {
+      return;
+    }
     final perspectiveJson = _mapWireColors(json, _onlineViewColorByWireName);
     var remote = GameState.fromJson(perspectiveJson,
         localPlayerId: _onlineLocalPlayerId);
@@ -352,6 +355,13 @@ class GameNotifier extends StateNotifier<GameState> {
       );
       _scheduleTurnTimeout(_activeTurnDuration);
       return;
+    }
+
+    if (!isOnlineMode) {
+      diceResult = GameEngine.adjustRollForOwnPawnOverlap(
+        state.currentPlayer,
+        diceResult,
+      );
     }
 
     if (diceResult == 6 && state.consecutiveSixes == 0) {

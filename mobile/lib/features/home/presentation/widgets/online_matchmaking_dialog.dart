@@ -166,7 +166,10 @@ class _OnlineMatchmakingDialogState
       return;
     }
     _queuePlayerId = playerId;
-    unawaited(ref.read(gameAudioServiceProvider).playWaitingMusic());
+    await ref.read(gameAudioServiceProvider).playWaitingMusic();
+    if (!mounted || !_hasStartedSearch || _isMatchFound || _searchFailed) {
+      return;
+    }
     final dio = ref.read(apiClientProvider);
     final joinRequest = {
       'displayName': user?.name ?? 'Player 1',
@@ -608,11 +611,12 @@ class _OnlineMatchmakingDialogState
   }
 
   void _cancelMatchmaking() async {
+    _hasStartedSearch = false;
     _pollingTimer?.cancel();
     _countdownTimer?.cancel();
+    await ref.read(gameAudioServiceProvider).stopMusic();
     await ref.read(webSocketServiceProvider).leaveRoom();
     await _cancelServerQueue();
-    await ref.read(gameAudioServiceProvider).stopMusic();
     if (mounted) Navigator.of(context).pop();
   }
 

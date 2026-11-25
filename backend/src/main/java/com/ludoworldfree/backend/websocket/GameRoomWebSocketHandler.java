@@ -353,15 +353,24 @@ public class GameRoomWebSocketHandler extends TextWebSocketHandler {
                     "rollOpportunityId", opportunityId, "value", diceValue));
         } catch (RuntimeException exception) {
             sendError(session, "ROLL_REJECTED", "The server rejected this dice roll request.");
+            // A rejected roll can mean this client is behind the latest turn
+            // transition. Send the authoritative snapshot so it can recover
+            // its turn owner and roll opportunity instead of retrying stale data.
+            sendCurrentGameState(session, roomId, playerId, true);
         }
     }
 
     private void sendCurrentGameState(WebSocketSession session, String roomId, UUID playerId) {
+        sendCurrentGameState(session, roomId, playerId, false);
+    }
+
+    private void sendCurrentGameState(WebSocketSession session, String roomId,
+                                      UUID playerId, boolean includeLatestSender) {
         RoomSnapshot snapshot = matchmakingService.getRoomSnapshot(roomId);
         if (snapshot == null
                 || snapshot.status() != com.ludoworldfree.backend.model.OnlineMatchRoom.Status.READY
                 || !snapshot.playerIds().contains(playerId)
-                || playerId.equals(snapshot.latestStateSenderId())
+                || (!includeLatestSender && playerId.equals(snapshot.latestStateSenderId()))
                 || snapshot.latestStateJson() == null) {
             return;
         }

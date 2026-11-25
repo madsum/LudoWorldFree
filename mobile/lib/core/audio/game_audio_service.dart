@@ -54,8 +54,11 @@ class GameAudioService extends ChangeNotifier {
   GameMusicTrack _gameMusicTrack = GameMusicTrack.arcade;
   bool _disposed = false;
   int _musicRequestId = 0;
+  int _effectRequestId = 0;
   int _gameMusicTrackRevision = 0;
+  String? _currentEffectAsset;
   Future<void> _musicQueue = Future<void>.value();
+  Future<void> _effectQueue = Future<void>.value();
   Timer? _musicWatchdog;
   late final Future<void> _settingsReady;
 
@@ -63,10 +66,13 @@ class GameAudioService extends ChangeNotifier {
   bool get effectsEnabled => _effectsEnabled;
   GameMusicTrack get gameMusicTrack => _gameMusicTrack;
 
-  Future<void> playWaitingMusic() {
+  Future<void> playWaitingMusic() async {
+    final requestId = ++_musicRequestId;
+    await _settingsReady;
+    if (requestId != _musicRequestId || _disposed || !_musicEnabled) return;
     _playingGameMusic = false;
     _musicShouldBePlaying = true;
-    return _playMusic('audio/online-search-waiting.m4a');
+    await _playMusic('audio/online-search-waiting.m4a');
   }
 
   Future<void> playGameMusic() async {
@@ -255,8 +261,10 @@ class GameAudioService extends ChangeNotifier {
     _effectsEnabled = enabled;
     notifyListeners();
     if (!enabled) {
+      _effectRequestId++;
+      _currentEffectAsset = null;
       try {
-        await _effectPlayer.stop();
+        await _enqueueEffectOperation(() => _effectPlayer.stop());
       } catch (error) {
         debugPrint('Could not stop sound effects: $error');
       }
@@ -265,24 +273,53 @@ class GameAudioService extends ChangeNotifier {
 
   void playEffect(String asset) {
     if (!_effectsEnabled || _disposed) return;
-    unawaited(_playEffect(asset));
+    final requestId = ++_effectRequestId;
+    _currentEffectAsset = asset;
+    unawaited(_enqueueEffectOperation(() async {
+      try {
+        await _effectPlayer.stop();
+        if (requestId != _effectRequestId || !_effectsEnabled || _disposed) {
+          return;
+        }
+        await _effectPlayer.setAudioContext(_mixingAudioContext);
+        if (requestId != _effectRequestId || !_effectsEnabled || _disposed) {
+          return;
+        }
+        await _effectPlayer.play(AssetSource(asset));
+      } catch (error) {
+        debugPrint('Could not play sound effect $asset: $error');
+      }
+    }));
   }
 
-  Future<void> _playEffect(String asset) async {
-    try {
-      await _effectPlayer.stop();
-      if (!_effectsEnabled || _disposed) return;
-      await _effectPlayer.setAudioContext(_mixingAudioContext);
-      await _effectPlayer.play(AssetSource(asset));
-    } catch (error) {
-      debugPrint('Could not play sound effect $asset: $error');
-    }
+  void stopEffect(String asset) {
+    if (_currentEffectAsset != asset) return;
+    final requestId = ++_effectRequestId;
+    _currentEffectAsset = null;
+    unawaited(_enqueueEffectOperation(() async {
+      if (requestId != _effectRequestId) return;
+      try {
+        await _effectPlayer.stop();
+      } catch (error) {
+        debugPrint('Could not stop sound effect $asset: $error');
+      }
+    }));
+  }
+
+  Future<void> _enqueueEffectOperation(Future<void> Function() operation) {
+    final next = _effectQueue.then((_) => operation());
+    _effectQueue = next.catchError((Object error) {
+      debugPrint('Could not process sound effect: $error');
+    });
+    return next;
   }
 
   @override
   void dispose() {
     _disposed = true;
     _musicShouldBePlaying = false;
+    _effectRequestId++;
+    _currentEffectAsset = null;
     _musicWatchdog?.cancel();
     unawaited(_musicPlayer.dispose());
     unawaited(_effectPlayer.dispose());
