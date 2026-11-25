@@ -922,10 +922,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       countryFlag: user?.countryFlag ?? '🌐',
       coins: user?.coins ?? 0,
       diamonds: user?.diamonds ?? 0,
-      onStartGame: (players) {
+      onStartGame: (players, gameMode) {
         final gameController = ref.read(gameControllerProvider.notifier);
         gameController.clearOnlineMatch();
-        gameController.startNewGame(players: players);
+        gameController.startNewGame(players: players, gameMode: gameMode);
         context.push('/game');
       },
     );
@@ -1572,7 +1572,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                                   user?.countryFlag ?? '🌐',
                                               coins: user?.coins ?? 0,
                                               diamonds: user?.diamonds ?? 0,
-                                              onStartGame: (_) {},
+                                              onStartGame: (_, __) {},
                                               onStartOnlineMatch: (playerCount,
                                                   color, entryFee, gameMode) {
                                                 OnlineMatchmakingDialog.show(

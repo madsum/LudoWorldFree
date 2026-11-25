@@ -125,6 +125,10 @@ class WebSocketService {
               completer
                   .completeError(StateError('Server rejected the dice roll.'));
             }
+            // A rejected opportunity usually means this client missed a turn
+            // transition while reconnecting or processing rapid state updates.
+            // Reconcile with the room before the controller retries the roll.
+            requestCurrentGameState();
           }
           final readyCompleter = _roomReadyCompleter;
           if (message['type'] == 'room_ready') {

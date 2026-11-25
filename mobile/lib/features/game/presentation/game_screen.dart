@@ -200,7 +200,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
         } else if (message['type'] == 'bell_alert_sent') {
           ref
               .read(gameAudioServiceProvider)
-              .playEffect('audio/classic-click.wav');
+              .playEffect('audio/tap.mp3');
         } else if (message['type'] == 'error' &&
             message['code'] == 'BELL_ALERT_COOLDOWN' &&
             mounted) {

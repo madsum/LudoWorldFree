@@ -43,7 +43,7 @@ class _MenuClickSoundState extends ConsumerState<MenuClickSound> {
       return;
     }
     if (widget.enabled && (widget.enabledWhen?.call() ?? true)) {
-      ref.read(gameAudioServiceProvider).playEffect('audio/classic-click.wav');
+      ref.read(gameAudioServiceProvider).playEffect('audio/tap.mp3');
     }
   }
 

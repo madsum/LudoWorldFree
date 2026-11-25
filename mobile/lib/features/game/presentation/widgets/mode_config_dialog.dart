@@ -15,7 +15,7 @@ class ModeConfigDialog extends StatefulWidget {
   final String countryFlag;
   final int coins;
   final int diamonds;
-  final void Function(List<PlayerModel> players) onStartGame;
+  final void Function(List<PlayerModel> players, GameMode gameMode) onStartGame;
   final void Function(
     int playerCount,
     LudoColor color,
@@ -49,7 +49,8 @@ class ModeConfigDialog extends StatefulWidget {
     String countryFlag = '🌐',
     int coins = 0,
     int diamonds = 0,
-    required void Function(List<PlayerModel> players) onStartGame,
+    required void Function(List<PlayerModel> players, GameMode gameMode)
+        onStartGame,
     void Function(
       int playerCount,
       LudoColor color,
@@ -273,7 +274,7 @@ class _ModeConfigDialogState extends State<ModeConfigDialog> {
               ],
             ),
 
-            if (widget.isOnline) ...[
+            if (widget.isOnline || widget.isVsComputer) ...[
               const SizedBox(height: 16),
               Text(
                 'SELECT GAME MODE',
@@ -463,7 +464,7 @@ class _ModeConfigDialogState extends State<ModeConfigDialog> {
                 _selectedGameMode,
               );
             } else {
-              widget.onStartGame(_buildPlayers());
+              widget.onStartGame(_buildPlayers(), _selectedGameMode);
             }
           },
           child: Text(

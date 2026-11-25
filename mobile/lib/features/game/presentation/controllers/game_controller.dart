@@ -199,7 +199,9 @@ class GameNotifier extends StateNotifier<GameState> {
   /// Initializes a new Ludo Game (Vs Computer or Pass & Play)
   void startNewGame({
     required List<PlayerModel> players,
+    GameMode? gameMode,
   }) {
+    final selectedGameMode = gameMode ?? _onlineGameMode;
     var gamePlayers = players;
     if (isOnlineMode &&
         players.length == 2 &&
@@ -258,7 +260,7 @@ class GameNotifier extends StateNotifier<GameState> {
           ),
         )
         .toList();
-    if (_onlineGameMode == GameMode.firstKill) {
+    if (selectedGameMode == GameMode.firstKill) {
       for (var index = 0; index < freshPlayers.length; index++) {
         final player = freshPlayers[index];
         freshPlayers[index] = player.copyWith(
@@ -285,7 +287,7 @@ class GameNotifier extends StateNotifier<GameState> {
     }
     state = GameState(
       players: freshPlayers,
-      gameMode: _onlineGameMode,
+      gameMode: selectedGameMode,
       localPlayerId: _onlineLocalPlayerId,
       currentTurnIndex: startingTurnIndex,
       turnPhase: GameTurnPhase.rollDice,
