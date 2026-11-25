@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../../../core/constants/app_colors.dart';
+import '../../../../shared/widgets/menu_click_sound.dart';
 
 class MenuCardData {
   final String title;
@@ -52,7 +53,10 @@ class MenuCard extends StatelessWidget {
         color: Colors.transparent,
         child: InkWell(
           borderRadius: BorderRadius.circular(20),
-          onTap: onTap,
+          onTap: () {
+            MenuClickSound.play(context);
+            onTap();
+          },
           child: Padding(
             padding: const EdgeInsets.all(16.0),
             child: Stack(

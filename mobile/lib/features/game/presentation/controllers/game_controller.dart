@@ -36,6 +36,7 @@ class GameNotifier extends StateNotifier<GameState> {
   int? _pawnSelectionOpportunityId;
   GameState? _sixSequenceSnapshot;
   int _matchEpoch = 0;
+  int _rollAttemptId = 0;
   bool _isTurnProcessing = false;
   bool _isDisposed = false;
   bool _turnTimerPaused = false;
@@ -321,6 +322,7 @@ class GameNotifier extends StateNotifier<GameState> {
     _botTimer?.cancel();
     _isTurnProcessing = true;
     final matchEpoch = _matchEpoch;
+    final rollAttemptId = ++_rollAttemptId;
     final rollOpportunityId = state.rollOpportunityId;
     final authoritativeDice =
         isOnlineMode ? _onlineDiceRoller?.call(rollOpportunityId) : null;
@@ -337,14 +339,18 @@ class GameNotifier extends StateNotifier<GameState> {
 
     // Simulate dice rolling delay
     await Future.delayed(const Duration(milliseconds: 650));
-    if (_isDisposed || matchEpoch != _matchEpoch) return;
+    if (_isDisposed ||
+        matchEpoch != _matchEpoch ||
+        rollAttemptId != _rollAttemptId) return;
     int diceResult;
     try {
       diceResult = authoritativeDice == null
           ? _diceRandomizer.roll()
-          : await authoritativeDice;
+          : await authoritativeDice.timeout(const Duration(seconds: 15));
     } catch (_) {
-      if (_isDisposed || matchEpoch != _matchEpoch) return;
+      if (_isDisposed ||
+          matchEpoch != _matchEpoch ||
+          rollAttemptId != _rollAttemptId) return;
       _isTurnProcessing = false;
       state = state.copyWith(
         turnPhase: GameTurnPhase.rollDice,
@@ -356,6 +362,10 @@ class GameNotifier extends StateNotifier<GameState> {
       _scheduleTurnTimeout(_activeTurnDuration);
       return;
     }
+
+    if (_isDisposed ||
+        matchEpoch != _matchEpoch ||
+        rollAttemptId != _rollAttemptId) return;
 
     if (!isOnlineMode) {
       diceResult = GameEngine.adjustRollForOwnPawnOverlap(
@@ -1161,7 +1171,33 @@ class GameNotifier extends StateNotifier<GameState> {
   }
 
   void resumeTurnTimer() {
-    if (!_turnTimerPaused || _isDisposed) return;
+    if (_isDisposed) return;
+    // If Android suspended the app while a roll was waiting on its animation
+    // or server response, discard that attempt and make the same roll
+    // opportunity available again. A late response from the old attempt is
+    // ignored by _rollAttemptId.
+    if (state.isDiceRolling && _isTurnProcessing) {
+      _rollAttemptId++;
+      _isTurnProcessing = false;
+      state = state.copyWith(
+        turnPhase: GameTurnPhase.rollDice,
+        isDiceRolling: false,
+        turnTimerPaused: false,
+        turnTimerRemainingMilliseconds: _activeTurnDuration.inMilliseconds,
+        statusMessage: 'Roll again to continue.',
+      );
+      _turnTimeRemaining = _activeTurnDuration;
+    }
+    if (!_turnTimerPaused) {
+      if (!state.turnTimerPaused &&
+          !state.turnTimerDisabled &&
+          state.turnPhase == GameTurnPhase.rollDice &&
+          !state.isGameOver &&
+          !(isOnlineMode && state.currentPlayer.id != _onlineLocalPlayerId)) {
+        _scheduleTurnTimeout(_activeTurnDuration);
+      }
+      return;
+    }
     _turnTimerPaused = false;
     if (state.isGameOver) {
       state = state.copyWith(turnTimerPaused: false);

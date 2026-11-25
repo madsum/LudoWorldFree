@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../../../../core/constants/app_colors.dart';
+import '../../../../shared/widgets/menu_click_sound.dart';
 import '../../../auth/domain/auth_repository.dart';
 
 class DailyBonusDialog extends StatefulWidget {
@@ -28,6 +29,7 @@ class _DailyBonusDialogState extends State<DailyBonusDialog> {
 
   Future<void> _claim() async {
     if (_isClaiming || widget.status.claimedToday) return;
+    MenuClickSound.play(context);
     setState(() {
       _isClaiming = true;
       _errorMessage = null;
@@ -160,42 +162,61 @@ class _DailyBonusDialogState extends State<DailyBonusDialog> {
                 ),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(14, 6, 14, 14),
-                  child: SizedBox(
-                    width: double.infinity,
-                    child: ElevatedButton.icon(
-                      onPressed: _isClaiming ? null : _claim,
-                      icon: _isClaiming
-                          ? const SizedBox(
-                              width: 18,
-                              height: 18,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: Colors.white,
-                              ),
-                            )
-                          : const Icon(Icons.ondemand_video_rounded),
-                      label: Text(
-                        _isClaiming
-                            ? 'WAITING FOR AD…'
-                            : 'CLAIM ${_formatCoins(_rewards[_day - 1])} COINS',
-                        style: GoogleFonts.poppins(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w900,
+                  child: Row(
+                    children: [
+                      TextButton(
+                        onPressed: _isClaiming
+                            ? null
+                            : () {
+                                MenuClickSound.play(context);
+                                Navigator.of(context).pop();
+                              },
+                        child: Text(
+                          'CANCEL',
+                          style: GoogleFonts.poppins(
+                            color: Colors.white70,
+                            fontWeight: FontWeight.w800,
+                          ),
                         ),
                       ),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFF1478E8),
-                        foregroundColor: Colors.white,
-                        disabledBackgroundColor: Colors.blueGrey,
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                        elevation: 7,
-                        shadowColor: const Color(0xFFFFC928),
-                        side: const BorderSide(
-                            color: Color(0xFFFFC928), width: 2),
-                        shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(14)),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: ElevatedButton.icon(
+                          onPressed: _isClaiming ? null : _claim,
+                          icon: _isClaiming
+                              ? const SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: Colors.white,
+                                  ),
+                                )
+                              : const Icon(Icons.ondemand_video_rounded),
+                          label: Text(
+                            _isClaiming
+                                ? 'WAITING FOR AD…'
+                                : 'CLAIM ${_formatCoins(_rewards[_day - 1])}',
+                            style: GoogleFonts.poppins(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w900,
+                            ),
+                          ),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: const Color(0xFF1478E8),
+                            foregroundColor: Colors.white,
+                            disabledBackgroundColor: Colors.blueGrey,
+                            padding: const EdgeInsets.symmetric(vertical: 14),
+                            elevation: 7,
+                            shadowColor: const Color(0xFFFFC928),
+                            side: const BorderSide(
+                                color: Color(0xFFFFC928), width: 2),
+                            shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14)),
+                          ),
+                        ),
                       ),
-                    ),
+                    ],
                   ),
                 ),
               ],

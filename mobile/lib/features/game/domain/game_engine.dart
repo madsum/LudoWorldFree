@@ -49,6 +49,13 @@ class GameEngine {
     if (!isPawnMoveValid(pawn, diceValue)) return false;
     final targetStep = pawn.isYard ? 0 : pawn.stepCount + diceValue;
     if (targetStep < 0 || targetStep > 55) return false;
+    // Pawns may share a safe star, including their own entry star. This also
+    // lets a pawn leave the yard on a six when another pawn occupies that star.
+    if (targetStep <= 50) {
+      final targetGlobalTile =
+          (pawn.color.actualEntryTrackIndex + targetStep) % 52;
+      if (safeGlobalTiles.contains(targetGlobalTile)) return false;
+    }
     return player.pawns.any((other) =>
         other.id != pawn.id && other.isOnBoard && other.stepCount == targetStep);
   }

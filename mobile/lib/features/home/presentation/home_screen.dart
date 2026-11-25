@@ -1301,8 +1301,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
   void _showSettingsDialog(BuildContext context) {
     final adsConsent = ref.read(adMobConsentServiceProvider);
+    final originalMusicTrack = ref.read(gameAudioServiceProvider).gameMusicTrack;
     showDialog(
       context: context,
+      barrierDismissible: false,
       builder: (context) => AlertDialog(
         backgroundColor: AppColors.bgNavy,
         shape: RoundedRectangleBorder(
@@ -1369,9 +1371,41 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                         .toList(growable: false),
                     onChanged: (track) {
                       if (track != null) {
-                        unawaited(audio.setGameMusicTrack(track));
+                        unawaited(() async {
+                          final wasPreviewing =
+                              audio.isPreviewingGameMusic;
+                          await audio.setGameMusicTrack(track);
+                          if (!wasPreviewing) await audio.previewGameMusic();
+                        }());
                       }
                     },
+                  ),
+                ),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton.icon(
+                    onPressed: !audio.musicEnabled
+                        ? null
+                        : () {
+                            if (audio.isPreviewingGameMusic) {
+                              unawaited(audio.stopGameMusicPreview());
+                            } else {
+                              unawaited(audio.previewGameMusic());
+                            }
+                          },
+                    icon: Icon(
+                      audio.isPreviewingGameMusic
+                          ? Icons.stop_circle_outlined
+                          : Icons.play_circle_outline_rounded,
+                    ),
+                    label: Text(
+                      audio.isPreviewingGameMusic
+                          ? 'Stop preview'
+                          : 'Play preview',
+                    ),
+                    style: TextButton.styleFrom(
+                      foregroundColor: AppColors.gold,
+                    ),
                   ),
                 ),
                 SwitchListTile.adaptive(
@@ -1449,12 +1483,22 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         ),
         actions: [
           TextButton(
-            onPressed: () {
-              Navigator.of(context).pop();
+            onPressed: () async {
+              final audio = ref.read(gameAudioServiceProvider);
+              await audio.stopGameMusicPreview();
+              await audio.setGameMusicTrack(originalMusicTrack);
+              if (context.mounted) Navigator.of(context).pop();
             },
             child: Text(
-              'Close',
+              'Cancel',
               style: GoogleFonts.poppins(color: AppColors.gold),
+            ),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: Text(
+              'Done',
+              style: GoogleFonts.poppins(color: Colors.white70),
             ),
           ),
         ],
@@ -1582,7 +1626,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                                   selectedColor: color,
                                                   gameMode: gameMode,
                                                   onMatchFound: (players,
-                                                      roomId, playerId) {
+                                                      roomId,
+                                                      playerId,
+                                                      matchedGameMode) {
                                                     final gameController =
                                                         ref.read(
                                                             gameControllerProvider
@@ -1592,7 +1638,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                                       roomId: roomId,
                                                       playerId: playerId,
                                                       selectedColor: color,
-                                                      gameMode: gameMode,
+                                                      gameMode:
+                                                          matchedGameMode,
                                                       requestDiceRoll: ref
                                                           .read(
                                                               webSocketServiceProvider)

@@ -43,7 +43,7 @@ class LudoBoardWidget extends StatefulWidget {
 }
 
 class _LudoBoardWidgetState extends State<LudoBoardWidget>
-    with TickerProviderStateMixin {
+    with TickerProviderStateMixin, WidgetsBindingObserver {
   /// Stores current visual step for each pawn: key = "${color.name}_${pawnId}"
   final Map<String, int> _visualSteps = {};
 
@@ -69,7 +69,29 @@ class _LudoBoardWidgetState extends State<LudoBoardWidget>
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _syncVisualStepsWithGameState(isInitial: true);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed || !mounted) return;
+
+    // Animation tickers can be left behind after the OS suspends the app.
+    // Reconcile pawn positions from the committed game state when play resumes
+    // so an invisible, paused controller cannot keep covering pawn hit targets.
+    for (final controller in _activeControllers.values) {
+      controller.dispose();
+    }
+    _activeControllers.clear();
+    _animationPaths.clear();
+    setState(() {
+      for (final player in widget.gameState.players) {
+        for (final pawn in player.pawns) {
+          _visualSteps['${pawn.color.name}_${pawn.id}'] = pawn.stepCount;
+        }
+      }
+    });
   }
 
   @override
@@ -90,6 +112,7 @@ class _LudoBoardWidgetState extends State<LudoBoardWidget>
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _flameController?.dispose();
     _bellAlertController.dispose();
     for (final controller in _activeControllers.values) {

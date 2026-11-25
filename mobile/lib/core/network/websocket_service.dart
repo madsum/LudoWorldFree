@@ -55,7 +55,7 @@ class WebSocketService {
       try {
         await _openSocket(baseUri);
         final connected = await readyCompleter.future.timeout(
-          const Duration(seconds: 20),
+          const Duration(seconds: 45),
           onTimeout: () => false,
         );
         if (!connected) await leaveRoom();

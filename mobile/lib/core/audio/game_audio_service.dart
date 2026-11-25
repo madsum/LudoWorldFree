@@ -14,7 +14,14 @@ final gameAudioServiceProvider =
 enum GameMusicTrack {
   arcade('arcade', 'Arcade', 'audio/arcade-game-bg-sound.m4a'),
   intense('intense', 'Intense', 'audio/intense-game-bg-sound.m4a'),
-  classic('classic', 'Classic', 'audio/classic--game-bg-sound.m4a');
+  classic('classic', 'Classic', 'audio/classic--game-bg-sound.m4a'),
+  ludoGroove('ludo-groove', 'Ludo Groove', 'audio/game-bg-sound.mp3'),
+  luckyStars('lucky-stars', 'Lucky Stars', 'audio/game-bg-sound2.mp3'),
+  royalRace('royal-race', 'Royal Race', 'audio/game-bg-sound3.mp3'),
+  festival('festival', 'Festival', 'audio/game-bg-sound4.mp3'),
+  victoryRoad('victory-road', 'Victory Road', 'audio/game-bg-sound5.mp3'),
+  mysticJourney('mystic-journey', 'Mystic Journey', 'audio/game-bg-sound6.mp3'),
+  goldenDice('golden-dice', 'Golden Dice', 'audio/game-bg-sound7.mp3');
 
   const GameMusicTrack(this.id, this.label, this.assetPath);
 
@@ -45,6 +52,7 @@ class GameAudioService extends ChangeNotifier {
   bool _musicEnabled = true;
   bool _effectsEnabled = true;
   bool _playingGameMusic = false;
+  bool _previewingGameMusic = false;
   bool _musicShouldBePlaying = false;
   bool _musicWatchdogRunning = false;
   bool _musicOperationPending = false;
@@ -65,12 +73,14 @@ class GameAudioService extends ChangeNotifier {
   bool get musicEnabled => _musicEnabled;
   bool get effectsEnabled => _effectsEnabled;
   GameMusicTrack get gameMusicTrack => _gameMusicTrack;
+  bool get isPreviewingGameMusic => _previewingGameMusic;
 
   Future<void> playWaitingMusic() async {
     final requestId = ++_musicRequestId;
     await _settingsReady;
     if (requestId != _musicRequestId || _disposed || !_musicEnabled) return;
     _playingGameMusic = false;
+    _previewingGameMusic = false;
     _musicShouldBePlaying = true;
     await _playMusic('audio/online-search-waiting.m4a');
   }
@@ -78,9 +88,25 @@ class GameAudioService extends ChangeNotifier {
   Future<void> playGameMusic() async {
     await _settingsReady;
     if (_disposed) return;
+    _previewingGameMusic = false;
     _playingGameMusic = true;
     _musicShouldBePlaying = true;
     await _playMusic(_gameMusicTrack.assetPath);
+  }
+
+  Future<void> previewGameMusic() async {
+    await _settingsReady;
+    if (_disposed || !_musicEnabled) return;
+    _previewingGameMusic = true;
+    _playingGameMusic = false;
+    _musicShouldBePlaying = true;
+    notifyListeners();
+    await _playMusic(_gameMusicTrack.assetPath);
+  }
+
+  Future<void> stopGameMusicPreview() async {
+    if (!_previewingGameMusic) return;
+    await stopMusic();
   }
 
   Future<void> setGameMusicTrack(GameMusicTrack track) async {
@@ -93,7 +119,7 @@ class GameAudioService extends ChangeNotifier {
     } catch (error) {
       debugPrint('Could not save game music selection: $error');
     }
-    if (_playingGameMusic && !_disposed) {
+    if ((_playingGameMusic || _previewingGameMusic) && !_disposed) {
       await _playMusic(track.assetPath);
     }
   }
@@ -202,12 +228,14 @@ class GameAudioService extends ChangeNotifier {
   Future<void> stopMusic() {
     final requestId = ++_musicRequestId;
     _playingGameMusic = false;
+    _previewingGameMusic = false;
     _musicShouldBePlaying = false;
     _musicWatchdog?.cancel();
     _musicWatchdog = null;
     _lastMusicPosition = null;
     _stalledMusicChecks = 0;
     _currentMusic = null;
+    if (!_disposed) notifyListeners();
     return _enqueueMusicOperation(() async {
       if (requestId != _musicRequestId) return;
       try {

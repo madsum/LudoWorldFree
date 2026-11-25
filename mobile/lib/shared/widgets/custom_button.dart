@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../core/constants/app_colors.dart';
+import 'menu_click_sound.dart';
 
 class CustomGameButton extends StatelessWidget {
   final String text;
@@ -54,7 +55,12 @@ class CustomGameButton extends StatelessWidget {
         color: Colors.transparent,
         child: InkWell(
           borderRadius: BorderRadius.circular(14),
-          onTap: isLoading ? null : onPressed,
+          onTap: isLoading
+              ? null
+              : () {
+                  MenuClickSound.play(context);
+                  onPressed();
+                },
           child: Center(
             child: isLoading
                 ? SizedBox(

@@ -17,6 +17,7 @@ public class MatchmakingResponseDto {
     private List<MatchPlayerDto> players = List.of();
     private int playerCount;
     private String gameMode = "CLASSIC";
+    private String availableGameMode;
     private Long lowerEntryFee;
 
     public record MatchPlayerDto(UUID id, String name, String avatarUrl,
@@ -62,6 +63,8 @@ public class MatchmakingResponseDto {
     public void setPlayerCount(int playerCount) { this.playerCount = playerCount; }
     public String getGameMode() { return gameMode; }
     public void setGameMode(String gameMode) { this.gameMode = gameMode; }
+    public String getAvailableGameMode() { return availableGameMode; }
+    public void setAvailableGameMode(String availableGameMode) { this.availableGameMode = availableGameMode; }
     public Long getLowerEntryFee() { return lowerEntryFee; }
     public void setLowerEntryFee(Long lowerEntryFee) { this.lowerEntryFee = lowerEntryFee; }
 }

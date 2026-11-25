@@ -27,6 +27,7 @@ class OnlineMatchmakingDialog extends ConsumerStatefulWidget {
     List<PlayerModel> players,
     String roomId,
     String localPlayerId,
+    GameMode gameMode,
   ) onMatchFound;
 
   const OnlineMatchmakingDialog({
@@ -48,6 +49,7 @@ class OnlineMatchmakingDialog extends ConsumerStatefulWidget {
       List<PlayerModel> players,
       String roomId,
       String localPlayerId,
+      GameMode gameMode,
     ) onMatchFound,
   }) {
     showDialog(
@@ -88,16 +90,19 @@ class _OnlineMatchmakingDialogState
   Timer? _pollingTimer;
   int _secondsRemaining = 60;
   int _selectedEntryFee = 250;
+  late GameMode _selectedGameMode = widget.gameMode;
 
   bool _hasStartedSearch = false;
   bool _isMatchFound = false;
   bool _searchFailed = false;
   bool _offerDialogShowing = false;
   String? _searchFailureMessage;
+  String? _declinedAlternateMode;
   bool _isQueueRequestRunning = false;
   String? _queueNotice;
   int _queuePollCount = 0;
   String? _roomId;
+  String? _roomSessionId;
   String? _localPlayerId;
   String? _opponentId;
   String? _opponentName;
@@ -140,6 +145,7 @@ class _OnlineMatchmakingDialogState
     if (_hasStartedSearch && !_searchFailed) return;
     _matchmakingSessionId = _createSessionId();
     setState(() {
+      _declinedAlternateMode = null;
       _hasStartedSearch = true;
       _searchFailed = false;
       _searchFailureMessage = null;
@@ -166,10 +172,10 @@ class _OnlineMatchmakingDialogState
       return;
     }
     _queuePlayerId = playerId;
-    await ref.read(gameAudioServiceProvider).playWaitingMusic();
-    if (!mounted || !_hasStartedSearch || _isMatchFound || _searchFailed) {
-      return;
-    }
+    // Queue entry must not wait on native audio playback to finish starting.
+    // On some devices the audio player can take longer than the matchmaking
+    // request and otherwise prevent this player from entering the queue.
+    unawaited(ref.read(gameAudioServiceProvider).playWaitingMusic());
     final dio = ref.read(apiClientProvider);
     final joinRequest = {
       'displayName': user?.name ?? 'Player 1',
@@ -179,7 +185,7 @@ class _OnlineMatchmakingDialogState
       'entryFee': _selectedEntryFee,
       'playerCount': widget.playerCount,
       'selectedColor': widget.selectedColor.name,
-      'gameMode': widget.gameMode.wireValue,
+      'gameMode': _selectedGameMode.wireValue,
       'sessionId': _matchmakingSessionId,
     };
 
@@ -376,6 +382,80 @@ class _OnlineMatchmakingDialogState
     _finishWithoutMatch();
   }
 
+  Future<void> _showAlternateModeOffer(GameMode alternateMode) async {
+    if (_offerDialogShowing || !mounted) return;
+    _offerDialogShowing = true;
+    _pollingTimer?.cancel();
+    _countdownTimer?.cancel();
+    final currentMode = _selectedGameMode;
+    final accepted = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: const Color(0xFF142547),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+          side: const BorderSide(color: AppColors.gold, width: 1.5),
+        ),
+        title: Text(
+          '${currentMode.displayName} match unavailable',
+          style: GoogleFonts.poppins(
+            color: Colors.white,
+            fontSize: 18,
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+        content: Text(
+          'Players are ready for ${alternateMode.displayName} with the same player count and entry amount. Join that game instead?',
+          style: GoogleFonts.poppins(color: Colors.white70),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: Text(
+              'KEEP SEARCHING',
+              style: GoogleFonts.poppins(color: Colors.white70),
+            ),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.gold,
+              foregroundColor: Colors.black87,
+            ),
+            child: Text(
+              'JOIN ${alternateMode.displayName.toUpperCase()}',
+              style: GoogleFonts.poppins(fontWeight: FontWeight.w800),
+            ),
+          ),
+        ],
+      ),
+    );
+
+    _offerDialogShowing = false;
+    if (!mounted) return;
+    if (accepted == true) {
+      setState(() {
+        _selectedGameMode = alternateMode;
+        _declinedAlternateMode = currentMode.wireValue;
+        _matchmakingSessionId = _createSessionId();
+        _secondsRemaining = 60;
+        _searchFailed = false;
+        _searchFailureMessage = null;
+        _queueNotice = null;
+      });
+      _startCountdown();
+      _startMatchmakingQueue();
+      return;
+    }
+
+    setState(() {
+      _declinedAlternateMode = alternateMode.wireValue;
+    });
+    _startCountdown();
+    _startMatchmakingQueue();
+  }
+
   bool _isConnectionFailure(DioException error) =>
       error.type == DioExceptionType.connectionError ||
       error.type == DioExceptionType.connectionTimeout;
@@ -416,6 +496,15 @@ class _OnlineMatchmakingDialogState
       }
       return;
     }
+    final availableGameMode = data['availableGameMode']?.toString();
+    if (availableGameMode != null &&
+        availableGameMode != _selectedGameMode.wireValue &&
+        availableGameMode != _declinedAlternateMode) {
+      unawaited(_showAlternateModeOffer(
+        GameMode.fromWireValue(availableGameMode),
+      ));
+      return;
+    }
     final message = data['message']?.toString().trim();
     if (message == null ||
         message.isEmpty ||
@@ -451,7 +540,11 @@ class _OnlineMatchmakingDialogState
 
     setState(() {
       _isMatchFound = true;
+      _selectedGameMode = GameMode.fromWireValue(
+        data['gameMode'] ?? _selectedGameMode.wireValue,
+      );
       _roomId = data['roomId']?.toString();
+      _roomSessionId = data['sessionId']?.toString();
       _localPlayerId = data['playerId']?.toString();
       _opponentId = data['opponentId']?.toString();
       _opponentName = data['opponentName'] ?? 'Opponent';
@@ -483,7 +576,7 @@ class _OnlineMatchmakingDialogState
     final connected = await ref.read(webSocketServiceProvider).connectToRoom(
           roomId: roomId,
           playerId: localPlayerId,
-          matchmakingSessionId: _matchmakingSessionId,
+          matchmakingSessionId: _roomSessionId ?? _matchmakingSessionId,
         );
     if (!connected || !mounted) {
       _failMatchedRoom(
@@ -499,11 +592,14 @@ class _OnlineMatchmakingDialogState
       return;
     }
 
-    Future.delayed(const Duration(milliseconds: 1400), () {
-      if (!mounted || _roomId == null) return;
-      Navigator.of(context).pop();
-      widget.onMatchFound(roomPlayers, roomId, localPlayerId);
-    });
+    if (!mounted || _roomId == null) return;
+    Navigator.of(context).pop();
+    widget.onMatchFound(
+      roomPlayers,
+      roomId,
+      localPlayerId,
+      _selectedGameMode,
+    );
   }
 
   List<PlayerModel>? _playersFromResponse(dynamic response, dynamic user) {

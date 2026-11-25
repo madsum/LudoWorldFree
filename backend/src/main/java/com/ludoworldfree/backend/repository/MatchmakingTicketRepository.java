@@ -57,6 +57,21 @@ public interface MatchmakingTicketRepository extends JpaRepository<MatchmakingTi
             @Param("activeStatuses") List<OnlineMatchRoom.Status> activeStatuses,
             Pageable pageable);
 
+    @Query("select count(t) from MatchmakingTicket t where t.entryFee = :entryFee "
+            + "and t.playerCount = :playerCount and t.gameMode = :gameMode "
+            + "and t.sessionId is not null and t.lastSeenAt >= :activeAfter "
+            + "and t.playerId <> :playerId and not exists (select r.roomId "
+            + "from OnlineMatchRoom r where (r.playerAId = t.playerId or "
+            + "r.playerBId = t.playerId or r.playerCId = t.playerId or "
+            + "r.playerDId = t.playerId) and r.status in :activeStatuses)")
+    long countWaitingCandidates(
+            @Param("entryFee") long entryFee,
+            @Param("playerCount") int playerCount,
+            @Param("gameMode") String gameMode,
+            @Param("activeAfter") Instant activeAfter,
+            @Param("playerId") UUID playerId,
+            @Param("activeStatuses") List<OnlineMatchRoom.Status> activeStatuses);
+
     @Query("select t from MatchmakingTicket t where t.entryFee < :entryFee and t.playerCount = :playerCount and t.gameMode = :gameMode and t.sessionId is not null and t.lastSeenAt >= :activeAfter and t.playerId <> :playerId "
             + "and not exists (select r.roomId from OnlineMatchRoom r where "
             + "(r.playerAId = t.playerId or r.playerBId = t.playerId or r.playerCId = t.playerId or r.playerDId = t.playerId) "

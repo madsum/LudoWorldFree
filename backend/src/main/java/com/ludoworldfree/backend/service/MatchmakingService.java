@@ -248,15 +248,40 @@ public class MatchmakingService {
                         current.getPlayerId(), ACTIVE_STATUSES,
                         PageRequest.of(0, current.getPlayerCount() - 1));
         Map<Long, Integer> candidatesByFee = new LinkedHashMap<>();
+        Long availableLowerEntryFee = null;
         for (MatchmakingTicket candidate : lowerStakeCandidates) {
             int count = candidatesByFee.merge(candidate.getEntryFee(), 1, Integer::sum);
             if (count >= current.getPlayerCount() - 1) {
-                MatchmakingResponseDto response = searchingResponse(
-                        current.getGameMode(), current.getPlayerCount());
-                response.setLowerEntryFee(candidate.getEntryFee());
-                response.setMessage("Players are available at a lower entry amount.");
-                return response;
+                availableLowerEntryFee = candidate.getEntryFee();
+                break;
             }
+        }
+        String alternateMode = "CLASSIC".equals(current.getGameMode())
+                ? "FIRST_KILL" : "CLASSIC";
+        long sameModePlayers = ticketRepository.countWaitingCandidates(
+                current.getEntryFee(), current.getPlayerCount(), current.getGameMode(),
+                activeAfter, current.getPlayerId(), ACTIVE_STATUSES);
+        long alternateModePlayers = ticketRepository.countWaitingCandidates(
+                current.getEntryFee(), current.getPlayerCount(), alternateMode,
+                activeAfter, current.getPlayerId(), ACTIVE_STATUSES);
+        String preferredMode = sameModePlayers == alternateModePlayers
+                ? "CLASSIC"
+                : sameModePlayers > alternateModePlayers
+                        ? current.getGameMode() : alternateMode;
+        if (sameModePlayers + alternateModePlayers >= current.getPlayerCount() - 1L
+                && !preferredMode.equals(current.getGameMode())) {
+            MatchmakingResponseDto response = searchingResponse(
+                    current.getGameMode(), current.getPlayerCount());
+            response.setAvailableGameMode(preferredMode);
+            response.setMessage("Players are available in another game mode.");
+            return response;
+        }
+        if (availableLowerEntryFee != null) {
+            MatchmakingResponseDto response = searchingResponse(
+                    current.getGameMode(), current.getPlayerCount());
+            response.setLowerEntryFee(availableLowerEntryFee);
+            response.setMessage("Players are available at a lower entry amount.");
+            return response;
         }
         return searchingResponse(current.getGameMode(), current.getPlayerCount());
     }
@@ -1046,10 +1071,13 @@ public class MatchmakingService {
             }
             int from = before.get(movedPawn);
             int to = after.get(movedPawn);
+            String moverColor = colorForPlayer(previous, senderId);
+            int destinationTile = globalTile(moverColor, to);
             if (to >= 0 && to <= 55 && before.entrySet().stream().anyMatch(entry ->
                     !entry.getKey().equals(movedPawn)
                             && entry.getKey().startsWith(senderId + ":")
-                            && entry.getValue() == to)) {
+                            && entry.getValue() == to)
+                    && !isSafeTile(destinationTile)) {
                 throw invalidState();
             }
             int expected = from == -1 && diceValue == 6 ? 0
@@ -1220,11 +1248,14 @@ public class MatchmakingService {
                 int pawnId = pawn.path("id").asInt(-1);
                 int step = pawn.path("stepCount").asInt(-1);
                 if (step == -1 && diceValue == 6
-                        && !hasOwnPawnAtStep(player, 0, pawnId)) return true;
+                        && (!hasOwnPawnAtStep(player, 0, pawnId)
+                            || isSafeTile(globalTile(player.path("color").asText(""), 0)))) return true;
                 int targetStep = step + diceValue;
                 if (step >= 0 && step <= 55 && targetStep <= 56
                         && (targetStep == 56
-                            || !hasOwnPawnAtStep(player, targetStep, pawnId))) {
+                            || !hasOwnPawnAtStep(player, targetStep, pawnId)
+                            || isSafeTile(globalTile(
+                                    player.path("color").asText(""), targetStep)))) {
                     return true;
                 }
             }
@@ -1257,7 +1288,9 @@ public class MatchmakingService {
                             : step >= 0 && step <= 55 && step + diceValue <= 56
                                     ? step + diceValue : -1;
                     if (targetStep >= 0 && targetStep <= 55
-                            && hasOwnPawnAtStep(player, targetStep, pawnId)) {
+                            && hasOwnPawnAtStep(player, targetStep, pawnId)
+                            && !isSafeTile(globalTile(
+                                    player.path("color").asText(""), targetStep))) {
                         return diceValue - 1;
                     }
                 }
