@@ -145,6 +145,10 @@ public class FriendshipController {
         var existing = friendshipRepository.findByRequesterIdAndAddresseeId(playerId, targetId);
         if (existing.isPresent()) {
             Friendship friendship = existing.get();
+            if (friendship.getStatus() == Friendship.Status.REJECTED) {
+                friendship.reopen(playerId, targetId);
+                friendshipRepository.save(friendship);
+            }
             Map<String, Object> response = new LinkedHashMap<>(friendshipResponse(friendship));
             response.put("alreadyBuddy", friendship.getStatus() == Friendship.Status.ACCEPTED);
             return response;
@@ -153,7 +157,22 @@ public class FriendshipController {
         var incoming = friendshipRepository.findByRequesterIdAndAddresseeId(targetId, playerId);
         if (incoming.isPresent()) {
             Friendship friendship = incoming.get();
-            friendship.accept();
+            if (friendship.getStatus() == Friendship.Status.PENDING) {
+                friendship.accept();
+                Map<String, Object> response = new LinkedHashMap<>(
+                        friendshipResponse(friendshipRepository.save(friendship)));
+                response.put("alreadyBuddy", false);
+                return response;
+            }
+            if (friendship.getStatus() == Friendship.Status.ACCEPTED) {
+                Map<String, Object> response = new LinkedHashMap<>(
+                        friendshipResponse(friendship));
+                response.put("alreadyBuddy", true);
+                return response;
+            }
+            // A previously declined request in the opposite direction must not
+            // turn a new request into an accidental acceptance.
+            friendship.reopen(playerId, targetId);
             Map<String, Object> response = new LinkedHashMap<>(
                     friendshipResponse(friendshipRepository.save(friendship)));
             response.put("alreadyBuddy", false);

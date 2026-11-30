@@ -66,7 +66,8 @@ class AuthController extends StateNotifier<AuthState> {
     try {
       final refreshed = await _repository.getCurrentUser();
       if (refreshed != null && state.user?.id == userId) {
-        applyUserUpdate(refreshed);
+        // A startup balance reconciliation is not a coin collection event.
+        applyUserUpdate(refreshed, playCoinSound: false);
       }
     } catch (error) {
       debugPrint('Restored profile refresh failed: $error');
@@ -220,7 +221,7 @@ class AuthController extends StateNotifier<AuthState> {
     }
   }
 
-  void applyUserUpdate(UserModel user, {bool playCoinSound = true}) {
+  void applyUserUpdate(UserModel user, {bool playCoinSound = false}) {
     final previousUser = state.user;
     if (playCoinSound &&
         previousUser != null &&
@@ -233,7 +234,8 @@ class AuthController extends StateNotifier<AuthState> {
 
   Future<void> persistWalletBalance(UserModel user) async {
     await _repository.persistWalletBalance(user);
-    applyUserUpdate(user);
+    // This method is used after a referral reward is explicitly claimed.
+    applyUserUpdate(user, playCoinSound: true);
   }
 
   Future<bool> addGoldReward({
@@ -294,7 +296,8 @@ class AuthController extends StateNotifier<AuthState> {
       // the provider is updated immediately so the header and profile rebuild.
       final current = state.user;
       if (current != null) {
-        applyUserUpdate(current.copyWith(coins: result.balance));
+        applyUserUpdate(current.copyWith(coins: result.balance),
+            playCoinSound: true);
       }
       await refreshWalletFromBackend();
       return result;
@@ -324,7 +327,8 @@ class AuthController extends StateNotifier<AuthState> {
       );
       final current = state.user;
       if (current != null) {
-        applyUserUpdate(current.copyWith(coins: result.balance));
+        applyUserUpdate(current.copyWith(coins: result.balance),
+            playCoinSound: true);
       }
       await refreshWalletFromBackend();
       return result;
@@ -351,7 +355,9 @@ class AuthController extends StateNotifier<AuthState> {
   Future<void> refreshWalletFromBackend() async {
     try {
       final refreshed = await _repository.getCurrentUser();
-      if (refreshed != null) applyUserUpdate(refreshed);
+      if (refreshed != null) {
+        applyUserUpdate(refreshed, playCoinSound: false);
+      }
     } catch (error) {
       debugPrint('Wallet refresh after daily bonus failed: $error');
     }

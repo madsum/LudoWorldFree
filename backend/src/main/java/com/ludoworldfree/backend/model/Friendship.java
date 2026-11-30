@@ -54,6 +54,13 @@ public class Friendship {
         updatedAt = Instant.now();
     }
 
+    public void reopen(UUID requesterId, UUID addresseeId) {
+        this.requesterId = requesterId;
+        this.addresseeId = addresseeId;
+        status = Status.PENDING;
+        updatedAt = Instant.now();
+    }
+
     @PreUpdate
     public void onUpdate() { updatedAt = Instant.now(); }
 }

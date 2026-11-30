@@ -56,6 +56,7 @@ class _DailyGoalsPanelState extends ConsumerState<DailyGoalsPanel> {
         if (currentUser != null) {
           ref.read(authControllerProvider.notifier).applyUserUpdate(
                 currentUser.copyWith(coins: (body['balance'] as num).toInt()),
+                playCoinSound: true,
               );
         }
       }
