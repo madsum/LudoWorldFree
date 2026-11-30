@@ -1466,48 +1466,64 @@ class _GameScreenState extends ConsumerState<GameScreen>
     final selectedTrack = await showModalBottomSheet<GameMusicTrack>(
       context: context,
       backgroundColor: const Color(0xFF102447),
+      isScrollControlled: true,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       builder: (sheetContext) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 18, 20, 8),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  'GAMEPLAY MUSIC',
-                  style: GoogleFonts.poppins(
-                    color: AppColors.gold,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 0.8,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(sheetContext).height * 0.8,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 18, 20, 8),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    'GAMEPLAY MUSIC',
+                    style: GoogleFonts.poppins(
+                      color: AppColors.gold,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 0.8,
+                    ),
                   ),
                 ),
               ),
-            ),
-            for (final track in GameMusicTrack.values)
-              ListTile(
-                leading: Icon(
-                  track == audioService.gameMusicTrack
-                      ? Icons.radio_button_checked_rounded
-                      : Icons.radio_button_off_rounded,
-                  color: track == audioService.gameMusicTrack
-                      ? AppColors.gold
-                      : Colors.white54,
+              Flexible(
+                fit: FlexFit.loose,
+                child: ListView.builder(
+                  shrinkWrap: true,
+                  itemCount: GameMusicTrack.values.length,
+                  itemBuilder: (context, index) {
+                    final track = GameMusicTrack.values[index];
+                    return ListTile(
+                      leading: Icon(
+                        track == audioService.gameMusicTrack
+                            ? Icons.radio_button_checked_rounded
+                            : Icons.radio_button_off_rounded,
+                        color: track == audioService.gameMusicTrack
+                            ? AppColors.gold
+                            : Colors.white54,
+                      ),
+                      title: Text(
+                        track.label,
+                        style: GoogleFonts.poppins(color: Colors.white),
+                      ),
+                      trailing: track == audioService.gameMusicTrack
+                          ? const Icon(Icons.check_rounded,
+                              color: AppColors.gold)
+                          : null,
+                      onTap: () => Navigator.of(sheetContext).pop(track),
+                    );
+                  },
                 ),
-                title: Text(
-                  track.label,
-                  style: GoogleFonts.poppins(color: Colors.white),
-                ),
-                trailing: track == audioService.gameMusicTrack
-                    ? const Icon(Icons.check_rounded, color: AppColors.gold)
-                    : null,
-                onTap: () => Navigator.of(sheetContext).pop(track),
               ),
-            const SizedBox(height: 8),
-          ],
+              const SizedBox(height: 8),
+            ],
+          ),
         ),
       ),
     );

@@ -863,6 +863,7 @@ class _PlayerDieState extends State<_PlayerDie> with TickerProviderStateMixin {
   @override
   void initState() {
     super.initState();
+    _rollController.addStatusListener(_repeatRollWhilePending);
     _syncRolling();
     _syncFlashing();
   }
@@ -886,16 +887,23 @@ class _PlayerDieState extends State<_PlayerDie> with TickerProviderStateMixin {
 
   void _syncRolling() {
     if (widget.isRolling) {
-      final startingFace = widget.value ?? 1;
-      _rollFaces = [
-        startingFace,
-        for (var i = 0; i < 17; i++) _visualRandom.nextInt(6) + 1,
-      ];
+      _rollFaces = _generateRollFaces();
       _rollController.forward(from: 0);
     } else {
       _rollController.stop();
       _rollController.value = 0;
     }
+  }
+
+  List<int> _generateRollFaces() => [
+        widget.value ?? 1,
+        for (var i = 0; i < 17; i++) _visualRandom.nextInt(6) + 1,
+      ];
+
+  void _repeatRollWhilePending(AnimationStatus status) {
+    if (status != AnimationStatus.completed || !widget.isRolling) return;
+    _rollFaces = _generateRollFaces();
+    _rollController.forward(from: 0);
   }
 
   void _syncFlashing() {
@@ -909,6 +917,7 @@ class _PlayerDieState extends State<_PlayerDie> with TickerProviderStateMixin {
 
   @override
   void dispose() {
+    _rollController.removeStatusListener(_repeatRollWhilePending);
     _rollController.dispose();
     _flashController.dispose();
     super.dispose();
