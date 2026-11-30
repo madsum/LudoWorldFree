@@ -88,7 +88,8 @@ class _OnlineMatchmakingDialogState
 
   Timer? _countdownTimer;
   Timer? _pollingTimer;
-  int _secondsRemaining = 60;
+  int get _searchTimeoutSeconds => widget.playerCount == 4 ? 120 : 60;
+  late int _secondsRemaining = _searchTimeoutSeconds;
   int _selectedEntryFee = 250;
   late GameMode _selectedGameMode = widget.gameMode;
 
@@ -101,6 +102,7 @@ class _OnlineMatchmakingDialogState
   bool _isQueueRequestRunning = false;
   String? _queueNotice;
   int _queuePollCount = 0;
+  int _consecutiveQueueConnectionFailures = 0;
   String? _roomId;
   String? _roomSessionId;
   String? _localPlayerId;
@@ -150,8 +152,9 @@ class _OnlineMatchmakingDialogState
       _searchFailed = false;
       _searchFailureMessage = null;
       _queueNotice = null;
-      _secondsRemaining = 60;
+      _secondsRemaining = _searchTimeoutSeconds;
       _queuePollCount = 0;
+      _consecutiveQueueConnectionFailures = 0;
     });
     _startCountdown();
     _startMatchmakingQueue();
@@ -200,6 +203,7 @@ class _OnlineMatchmakingDialogState
       );
 
       if (response.data != null) {
+        _consecutiveQueueConnectionFailures = 0;
         _handleQueueResponse(response.data);
       }
       if (_isMatchFound || _searchFailed) {
@@ -242,6 +246,7 @@ class _OnlineMatchmakingDialogState
                 options: Options(headers: {'X-Player-ID': playerId}),
               );
         if (statusResponse.data != null) {
+          _consecutiveQueueConnectionFailures = 0;
           _handleQueueResponse(statusResponse.data);
         }
       } on DioException catch (error) {
@@ -369,7 +374,7 @@ class _OnlineMatchmakingDialogState
     if (accepted == true) {
       setState(() {
         _selectedEntryFee = lowerEntryFee;
-        _secondsRemaining = 60;
+        _secondsRemaining = _searchTimeoutSeconds;
         _searchFailed = false;
         _searchFailureMessage = null;
         _queueNotice = null;
@@ -439,7 +444,7 @@ class _OnlineMatchmakingDialogState
         _selectedGameMode = alternateMode;
         _declinedAlternateMode = currentMode.wireValue;
         _matchmakingSessionId = _createSessionId();
-        _secondsRemaining = 60;
+        _secondsRemaining = _searchTimeoutSeconds;
         _searchFailed = false;
         _searchFailureMessage = null;
         _queueNotice = null;
@@ -462,12 +467,31 @@ class _OnlineMatchmakingDialogState
 
   void _handleQueueRequestError(DioException error) {
     final statusCode = error.response?.statusCode;
-    if (_isConnectionFailure(error) ||
-        statusCode == null ||
-        statusCode >= 500) {
+    if (_isConnectionFailure(error)) {
+      _consecutiveQueueConnectionFailures++;
+      if (_consecutiveQueueConnectionFailures >= 3) {
+        _pollingTimer?.cancel();
+        _countdownTimer?.cancel();
+        unawaited(_cancelServerQueue());
+        unawaited(ref.read(gameAudioServiceProvider).stopMusic());
+        if (!mounted) return;
+        setState(() {
+          _hasStartedSearch = false;
+          _searchFailed = true;
+          _searchFailureMessage =
+              'Cannot reach matchmaking. Check your internet or DNS settings and retry.';
+        });
+        return;
+      }
+      if (mounted) {
+        setState(() => _queueNotice = 'RECONNECTING TO MATCHMAKING...');
+      }
+      return;
+    }
+    if (statusCode == null || statusCode >= 500) {
       if (mounted) {
         setState(() => _queueNotice =
-            'RECONNECTING TO MATCHMAKING... YOUR PLACE IS SAVED.');
+            'MATCHMAKING SERVER IS TEMPORARILY UNAVAILABLE...');
       }
       return;
     }
@@ -1108,6 +1132,30 @@ class _OnlineMatchmakingDialogState
                   child: const Icon(Icons.undo_rounded,
                       color: Colors.black87, size: 24),
                 ),
+              ),
+            ),
+            Positioned(
+              right: 16,
+              bottom: 16,
+              child: Consumer(
+                builder: (context, ref, _) {
+                  final audio = ref.watch(gameAudioServiceProvider);
+                  return Material(
+                    color: const Color(0xFFFFC107),
+                    shape: const CircleBorder(),
+                    child: IconButton(
+                      onPressed: () =>
+                          audio.setMusicEnabled(!audio.musicEnabled),
+                      tooltip: audio.musicEnabled ? 'Mute music' : 'Enable music',
+                      icon: Icon(
+                        audio.musicEnabled
+                            ? Icons.music_note_rounded
+                            : Icons.music_off_rounded,
+                        color: const Color(0xFF3D0909),
+                      ),
+                    ),
+                  );
+                },
               ),
             ),
           ],
