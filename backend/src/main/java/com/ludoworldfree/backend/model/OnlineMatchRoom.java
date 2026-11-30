@@ -36,7 +36,7 @@ public class OnlineMatchRoom {
     private String playerAAvatar;
     @Column(name = "player_a_country", length = 100)
     private String playerACountry;
-    @Column(name = "player_a_flag", length = 16)
+    @Column(name = "player_a_flag", length = 255)
     private String playerAFlag;
 
     @Column(name = "player_b_id", nullable = false)
@@ -47,7 +47,7 @@ public class OnlineMatchRoom {
     private String playerBAvatar;
     @Column(name = "player_b_country", length = 100)
     private String playerBCountry;
-    @Column(name = "player_b_flag", length = 16)
+    @Column(name = "player_b_flag", length = 255)
     private String playerBFlag;
 
     @Column(name = "player_c_id")
@@ -58,7 +58,7 @@ public class OnlineMatchRoom {
     private String playerCAvatar;
     @Column(name = "player_c_country", length = 100)
     private String playerCCountry;
-    @Column(name = "player_c_flag", length = 16)
+    @Column(name = "player_c_flag", length = 255)
     private String playerCFlag;
     @Column(name = "player_c_color", length = 8)
     private String playerCColor;
@@ -71,7 +71,7 @@ public class OnlineMatchRoom {
     private String playerDAvatar;
     @Column(name = "player_d_country", length = 100)
     private String playerDCountry;
-    @Column(name = "player_d_flag", length = 16)
+    @Column(name = "player_d_flag", length = 255)
     private String playerDFlag;
     @Column(name = "player_d_color", length = 8)
     private String playerDColor;

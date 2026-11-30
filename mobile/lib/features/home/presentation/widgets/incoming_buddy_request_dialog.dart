@@ -48,12 +48,19 @@ class _IncomingBuddyRequestDialogState
       } else {
         await dio.post('/friends/$friendshipId/decline', options: options);
       }
-      if (mounted) Navigator.of(context).pop(accept);
+      if (mounted) {
+        Navigator.of(context, rootNavigator: true).pop(accept);
+      }
     } on DioException catch (error) {
       final message = error.response?.data is Map
           ? error.response?.data['message']?.toString()
           : null;
       if (!mounted) return;
+      if (error.response?.statusCode == 404 ||
+          error.response?.statusCode == 409) {
+        Navigator.of(context, rootNavigator: true).pop(false);
+        return;
+      }
       setState(() {
         _working = false;
         _error = message ?? 'Could not update the request. Please try again.';

@@ -24,7 +24,7 @@ public class MatchmakingTicket {
     @Column(length = 100)
     private String country;
 
-    @Column(name = "country_flag", length = 16)
+    @Column(name = "country_flag", length = 255)
     private String countryFlag;
 
     @Column(name = "entry_fee", nullable = false)
@@ -65,7 +65,7 @@ public class MatchmakingTicket {
         this.displayName = displayName;
         this.avatarUrl = avatarUrl;
         this.country = country;
-        this.countryFlag = countryFlag;
+        this.countryFlag = boundedCountryFlag(countryFlag);
         this.entryFee = entryFee;
         this.playerCount = playerCount;
         this.selectedColor = selectedColor;
@@ -94,4 +94,9 @@ public class MatchmakingTicket {
     public Instant getQueuedAt() { return queuedAt; }
     public Instant getLastSeenAt() { return lastSeenAt; }
     public void touch() { lastSeenAt = Instant.now(); }
+
+    private static String boundedCountryFlag(String value) {
+        if (value == null || value.codePointCount(0, value.length()) <= 255) return value;
+        return value.substring(0, value.offsetByCodePoints(0, 255));
+    }
 }

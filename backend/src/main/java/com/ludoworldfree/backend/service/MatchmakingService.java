@@ -568,14 +568,35 @@ public class MatchmakingService {
 
     @Transactional
     public void cancelQueue(UUID playerId, String sessionId) {
+        // Resolve the queue lane without taking row locks. Matchmaking always
+        // takes the lane lock before locking rooms and tickets; cancellation
+        // follows the same order so timeout/cancel requests cannot deadlock a
+        // match that is being created at the same time.
+        MatchmakingTicket ticketSnapshot = ticketRepository.findById(playerId).orElse(null);
+        List<OnlineMatchRoom> roomSnapshots = roomRepository.findActiveForPlayer(
+                playerId, ACTIVE_STATUSES);
+        OnlineMatchRoom matchingRoomSnapshot = roomSnapshots.stream()
+                .filter(room -> sessionId == null || sessionId.isBlank()
+                        || sessionId.equals(room.sessionIdOf(playerId)))
+                .findFirst().orElse(null);
+        if (ticketSnapshot != null
+                && (sessionId == null || sessionId.isBlank()
+                    || sessionId.equals(ticketSnapshot.getSessionId()))) {
+            acquireQueueLaneLock(ticketSnapshot.getPlayerCount(),
+                    ticketSnapshot.getEntryFee(), ticketSnapshot.getGameMode());
+        } else if (matchingRoomSnapshot != null) {
+            acquireQueueLaneLock(matchingRoomSnapshot.getPlayerCount(),
+                    matchingRoomSnapshot.getEntryFee(), matchingRoomSnapshot.getGameMode());
+        }
+
+        List<OnlineMatchRoom> rooms = roomRepository.findActiveForPlayerForUpdate(
+                playerId, ACTIVE_STATUSES);
         MatchmakingTicket ticket = ticketRepository.findByPlayerIdForUpdate(playerId)
                 .orElse(null);
         if (ticket != null && (sessionId == null || sessionId.isBlank()
                 || sessionId.equals(ticket.getSessionId()))) {
             ticketRepository.delete(ticket);
         }
-        List<OnlineMatchRoom> rooms = roomRepository.findActiveForPlayerForUpdate(
-                playerId, ACTIVE_STATUSES);
         for (OnlineMatchRoom room : rooms) {
             if (sessionId == null || sessionId.isBlank()
                     || sessionId.equals(room.sessionIdOf(playerId))) {

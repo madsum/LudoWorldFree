@@ -88,7 +88,7 @@ class _OnlineMatchmakingDialogState
 
   Timer? _countdownTimer;
   Timer? _pollingTimer;
-  int get _searchTimeoutSeconds => widget.playerCount == 4 ? 120 : 60;
+  int get _searchTimeoutSeconds => 180;
   late int _secondsRemaining = _searchTimeoutSeconds;
   int _selectedEntryFee = 250;
   late GameMode _selectedGameMode = widget.gameMode;
@@ -469,22 +469,12 @@ class _OnlineMatchmakingDialogState
     final statusCode = error.response?.statusCode;
     if (_isConnectionFailure(error)) {
       _consecutiveQueueConnectionFailures++;
-      if (_consecutiveQueueConnectionFailures >= 3) {
-        _pollingTimer?.cancel();
-        _countdownTimer?.cancel();
-        unawaited(_cancelServerQueue());
-        unawaited(ref.read(gameAudioServiceProvider).stopMusic());
-        if (!mounted) return;
-        setState(() {
-          _hasStartedSearch = false;
-          _searchFailed = true;
-          _searchFailureMessage =
-              'Cannot reach matchmaking. Check your internet or DNS settings and retry.';
-        });
-        return;
-      }
       if (mounted) {
-        setState(() => _queueNotice = 'RECONNECTING TO MATCHMAKING...');
+        setState(() {
+          _queueNotice = _consecutiveQueueConnectionFailures < 3
+              ? 'RECONNECTING TO MATCHMAKING...'
+              : 'CONNECTION IS UNSTABLE. CONTINUING TO SEARCH...';
+        });
       }
       return;
     }
@@ -854,7 +844,7 @@ class _OnlineMatchmakingDialogState
                                         color: AppColors.gold, size: 16),
                                     const SizedBox(width: 4),
                                     Text(
-                                      'Classic',
+                                      _selectedGameMode.displayName,
                                       style: GoogleFonts.poppins(
                                           color: Colors.white,
                                           fontSize: 15,
@@ -1011,7 +1001,7 @@ class _OnlineMatchmakingDialogState
                             _PlayerCardBox(
                               name: _isMatchFound
                                   ? (_opponentName ?? 'Opponent')
-                                  : '???',
+                                  : 'Searching...',
                               avatarUrl: _isMatchFound ? _opponentAvatar : null,
                               borderColor: const Color(0xFF1E88E5),
                               isSearching: _hasStartedSearch &&
@@ -1199,7 +1189,7 @@ class _PlayerCardBox extends StatelessWidget {
           ),
           clipBehavior: Clip.antiAlias,
           child: isSearching
-              ? _SearchingShimmerAvatar()
+              ? const _SearchingProfileCarousel()
               : _buildAvatarImage(avatarUrl),
         ),
         const SizedBox(height: 6),
@@ -1238,22 +1228,60 @@ class _PlayerCardBox extends StatelessWidget {
   }
 }
 
-class _SearchingShimmerAvatar extends StatefulWidget {
+class _SearchingProfileCarousel extends StatefulWidget {
+  const _SearchingProfileCarousel();
+
   @override
-  State<_SearchingShimmerAvatar> createState() =>
-      _SearchingShimmerAvatarState();
+  State<_SearchingProfileCarousel> createState() =>
+      _SearchingProfileCarouselState();
 }
 
-class _SearchingShimmerAvatarState extends State<_SearchingShimmerAvatar>
+class _SearchingProfileCarouselState extends State<_SearchingProfileCarousel>
     with SingleTickerProviderStateMixin {
+  static const List<String> _profileImages = [
+    'assets/images/red-mask.webp',
+    'assets/images/green-mask.webp',
+    'assets/images/blue-mask.webp',
+    'assets/images/blue-mask7.webp',
+    'assets/images/blue-mask8.webp',
+    'assets/images/black-mask.webp',
+    'assets/images/black-mask2.webp',
+    'assets/images/black-mask4.webp',
+    'assets/images/pest-mask.webp',
+  ];
+
+  final math.Random _random = math.Random();
+  late final PageController _pageController = PageController(
+    initialPage: _random.nextInt(_profileImages.length),
+    viewportFraction: 0.86,
+  );
+  late int _page = _pageController.initialPage;
   late final AnimationController _controller = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 1000),
+    duration: const Duration(milliseconds: 900),
   )..repeat(reverse: true);
+  Timer? _scrollTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    _scrollTimer = Timer.periodic(const Duration(milliseconds: 850), (_) {
+      if (!_pageController.hasClients) return;
+      // Vary the step so consecutive profiles do not look like a fixed loop.
+      _page += 1 + _random.nextInt(_profileImages.length - 1);
+      _pageController.animateToPage(
+        _page,
+        duration: const Duration(milliseconds: 520),
+        curve: Curves.easeInOutCubic,
+      );
+    });
+  }
 
   @override
   void dispose() {
+    _scrollTimer?.cancel();
     _controller.dispose();
+    _pageController.dispose();
     super.dispose();
   }
 
@@ -1263,15 +1291,60 @@ class _SearchingShimmerAvatarState extends State<_SearchingShimmerAvatar>
       animation: _controller,
       builder: (context, _) {
         final opacity = 0.3 + _controller.value * 0.5;
-        return Container(
-          color: Colors.black26,
-          child: Center(
-            child: Opacity(
-              opacity: opacity,
-              child: const Icon(Icons.person_search_rounded,
-                  color: AppColors.gold, size: 44),
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            PageView.builder(
+              controller: _pageController,
+              scrollDirection: Axis.vertical,
+              physics: const NeverScrollableScrollPhysics(),
+              itemBuilder: (context, index) => Image.asset(
+                _profileImages[index % _profileImages.length],
+                fit: BoxFit.cover,
+                errorBuilder: (_, __, ___) => const ColoredBox(
+                  color: Color(0xFF132B5C),
+                  child: Icon(Icons.person_rounded,
+                      color: Colors.white70, size: 44),
+                ),
+              ),
             ),
-          ),
+            DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    Colors.black.withValues(alpha: 0.08),
+                    Colors.black.withValues(alpha: 0.48),
+                  ],
+                ),
+              ),
+            ),
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 8,
+              child: Center(
+                child: Opacity(
+                  opacity: opacity,
+                  child: Container(
+                    width: 22,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: AppColors.gold,
+                      borderRadius: BorderRadius.circular(4),
+                      boxShadow: [
+                        BoxShadow(
+                          color: AppColors.gold.withValues(alpha: opacity),
+                          blurRadius: 8,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
         );
       },
     );
