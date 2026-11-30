@@ -190,15 +190,14 @@ public class MatchmakingService {
                     sessionId, gameMode);
         }
 
-        List<MatchmakingTicket> candidates = postgresDatabase
-                ? ticketRepository.findWaitingCandidateForUpdate(
-                        request.getEntryFee(), request.getPlayerCount(), gameMode, activeAfter,
-                        playerId, OnlineMatchRoom.Status.MATCHED.name(),
-                        OnlineMatchRoom.Status.READY.name(), request.getPlayerCount() - 1)
-                : ticketRepository.findWaitingCandidatePortable(
-                        request.getEntryFee(), request.getPlayerCount(), gameMode, activeAfter,
-                        playerId, ACTIVE_STATUSES,
-                        PageRequest.of(0, request.getPlayerCount() - 1));
+        // The lane lock already serializes searches with the same player count,
+        // entry fee, and game mode across backend instances. Query candidates
+        // without SKIP LOCKED so a ticket briefly touched by another request
+        // does not disappear from matchmaking and leave the clients searching.
+        List<MatchmakingTicket> candidates = ticketRepository.findWaitingCandidatePortable(
+                request.getEntryFee(), request.getPlayerCount(), gameMode, activeAfter,
+                playerId, ACTIVE_STATUSES,
+                PageRequest.of(0, request.getPlayerCount() - 1));
         List<MatchmakingTicket> matchedTickets = selectCompatibleTickets(
                 currentTicket, candidates, activeAfter);
         if (matchedTickets.isEmpty()) {
