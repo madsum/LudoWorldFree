@@ -171,27 +171,12 @@ public class OnlineMatchRoom {
         }
         List<String> availableColors = new ArrayList<>(List.of("red", "green", "yellow", "blue"));
         List<String> assignedColors = new ArrayList<>();
-        if (tickets.size() == 2) {
-            String firstColor = tickets.get(0).getSelectedColor();
-            // Keep the authoritative seats opposite so two-player rules remain
-            // rotationally symmetric. Each client maps these canonical seats
-            // to its own selected color when presenting the match.
-            String secondColor = switch (firstColor) {
-                case "red" -> "yellow";
-                case "green" -> "blue";
-                case "yellow" -> "red";
-                default -> "green";
-            };
-            assignedColors.add(firstColor);
-            assignedColors.add(secondColor);
-        } else {
-            for (MatchmakingTicket ticket : tickets) {
-                String color = ticket.getSelectedColor();
-                if (!availableColors.remove(color)) {
-                    color = availableColors.removeFirst();
-                }
-                assignedColors.add(color);
+        for (MatchmakingTicket ticket : tickets) {
+            String color = ticket.getSelectedColor();
+            if (!availableColors.remove(color)) {
+                color = availableColors.removeFirst();
             }
+            assignedColors.add(color);
         }
         MatchmakingTicket playerA = tickets.get(0);
         MatchmakingTicket playerB = tickets.get(1);

@@ -364,14 +364,6 @@ class _FriendRoomFlowDialogState extends ConsumerState<FriendRoomFlowDialog> {
       final row = value[index];
       if (row is! Map) return null;
       var colorName = row['selectedColor']?.toString().toLowerCase();
-      if (expectedCount == 2 && index == 1 && players.isNotEmpty) {
-        colorName = switch (players.first.color) {
-          LudoColor.red => LudoColor.yellow.name,
-          LudoColor.green => LudoColor.blue.name,
-          LudoColor.yellow => LudoColor.red.name,
-          LudoColor.blue => LudoColor.green.name,
-        };
-      }
       final color = _colors.where((item) => item.name == colorName).firstOrNull;
       final id = row['playerId']?.toString();
       final name = row['displayName']?.toString();

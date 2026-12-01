@@ -208,24 +208,25 @@ class GameNotifier extends StateNotifier<GameState> {
     final selectedGameMode = gameMode ?? _onlineGameMode;
     var gamePlayers = players;
     if (isOnlineMode &&
-        players.length == 2 &&
+        (players.length == 2 || players.length == 4) &&
         _onlineSelectedColor != null &&
         _onlineWireColorByPlayerId.isEmpty) {
       final local =
           players.where((player) => player.id == _onlineLocalPlayerId);
       if (local.isNotEmpty) {
         final localWireColor = local.first.color;
-        final opponentWireColor = players
-            .firstWhere((player) => player.id != _onlineLocalPlayerId)
-            .color;
-        final opponentViewColor = LudoColor.values[
-            (_onlineSelectedColor!.index + 2) % LudoColor.values.length];
+        final colorOffset =
+            (_onlineSelectedColor!.index - localWireColor.index) %
+                LudoColor.values.length;
         _onlineWireColorByPlayerId = {
           for (final player in players) player.id: player.color,
         };
         _onlineViewColorByWireName = {
-          localWireColor.name: _onlineSelectedColor!.name,
-          opponentWireColor.name: opponentViewColor.name,
+          for (final player in players)
+            player.color.name: LudoColor.values[
+                    (player.color.index + colorOffset) %
+                        LudoColor.values.length]
+                .name,
         };
         _onlineWireColorByViewName = {
           for (final entry in _onlineViewColorByWireName.entries)
@@ -233,9 +234,8 @@ class GameNotifier extends StateNotifier<GameState> {
         };
         gamePlayers = players
             .map((player) => player.copyWithColor(
-                player.id == _onlineLocalPlayerId
-                    ? _onlineSelectedColor!
-                    : opponentViewColor))
+                LudoColor.values[(player.color.index + colorOffset) %
+                    LudoColor.values.length]))
             .toList(growable: false);
       }
     }

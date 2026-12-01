@@ -260,7 +260,7 @@ public class FriendPlayRoomService {
         match.setMessage("Friend room is ready.");
         match.setPlayers(java.util.stream.IntStream.range(0, seats.size())
                 .mapToObj(index -> matchPlayer(seats.get(index),
-                        matchColor(room, seats, index)))
+                        matchColor(seats.get(index))))
                 .toList());
         return match;
     }
@@ -275,17 +275,8 @@ public class FriendPlayRoomService {
                 wallet == null ? 0 : wallet.getDiamonds());
     }
 
-    private String matchColor(FriendPlayRoom room,
-                              List<FriendPlayRoomSeatDto> seats,
-                              int index) {
-        String selected = seats.get(index).selectedColor().toLowerCase();
-        if (room.getPlayerCount() != 2 || index == 0) return selected;
-        return switch (seats.getFirst().selectedColor().toLowerCase()) {
-            case "red" -> "yellow";
-            case "green" -> "blue";
-            case "yellow" -> "red";
-            default -> "green";
-        };
+    private String matchColor(FriendPlayRoomSeatDto seat) {
+        return seat.selectedColor().toLowerCase();
     }
 
     private List<FriendPlayRoomSeatDto> readSeats(FriendPlayRoom room) {
