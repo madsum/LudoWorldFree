@@ -86,34 +86,41 @@ class OnlineChatButton extends StatelessWidget {
 }
 
 class OnlineChatTypingIndicator extends StatelessWidget {
-  const OnlineChatTypingIndicator({super.key});
+  const OnlineChatTypingIndicator({super.key, this.compact = false});
+
+  final bool compact;
 
   @override
   Widget build(BuildContext context) => Semantics(
         label: 'Your opponent is typing',
         child: Container(
-          height: 34,
-          margin: const EdgeInsets.only(right: 4),
-          padding: const EdgeInsets.symmetric(horizontal: 7),
+          width: compact ? 42 : null,
+          height: compact ? 28 : 34,
+          margin: EdgeInsets.only(right: compact ? 0 : 4),
+          padding: EdgeInsets.symmetric(horizontal: compact ? 4 : 7),
           decoration: BoxDecoration(
             color: const Color(0xFF17243B),
-            borderRadius: BorderRadius.circular(17),
-            border: Border.all(color: Colors.white, width: 1.5),
+            borderRadius: BorderRadius.circular(compact ? 14 : 17),
+            border: Border.all(color: Colors.white, width: compact ? 1 : 1.5),
             boxShadow: const [
               BoxShadow(
                   color: Colors.black45, blurRadius: 5, offset: Offset(0, 2)),
             ],
           ),
-          child: const Row(
+          child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.edit_rounded, color: Colors.white, size: 15),
-              SizedBox(width: 2),
+              Icon(
+                Icons.edit_rounded,
+                color: Colors.white,
+                size: compact ? 12 : 15,
+              ),
+              SizedBox(width: compact ? 1 : 2),
               Text(
                 '...',
                 style: TextStyle(
                   color: Colors.white,
-                  fontSize: 17,
+                  fontSize: compact ? 14 : 17,
                   height: 1,
                   fontWeight: FontWeight.w900,
                 ),

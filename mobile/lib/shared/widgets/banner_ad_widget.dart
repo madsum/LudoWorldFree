@@ -8,7 +8,7 @@ import 'package:google_mobile_ads/google_mobile_ads.dart';
 import '../../config/ad_config.dart';
 import '../../core/ads/ad_mob_consent_service.dart';
 
-/// A top-of-content anchored adaptive banner that never overlays game UI.
+/// A centered standard banner that never overlays game UI.
 class BannerAdWidget extends StatelessWidget {
   const BannerAdWidget({required this.consentService, super.key});
 
@@ -25,9 +25,8 @@ class BannerAdWidget extends StatelessWidget {
         final availableWidth = constraints.hasBoundedWidth
             ? math.min(screenWidth, constraints.maxWidth).toDouble()
             : screenWidth;
-        return _AdaptiveBanner(
+        return _StandardBanner(
           width: availableWidth,
-          orientation: MediaQuery.orientationOf(context),
           adUnitId: adUnitId,
           consentService: consentService,
         );
@@ -36,24 +35,22 @@ class BannerAdWidget extends StatelessWidget {
   }
 }
 
-class _AdaptiveBanner extends StatefulWidget {
-  const _AdaptiveBanner({
+class _StandardBanner extends StatefulWidget {
+  const _StandardBanner({
     required this.width,
-    required this.orientation,
     required this.adUnitId,
     required this.consentService,
   });
 
   final double width;
-  final Orientation orientation;
   final String adUnitId;
   final AdMobConsentService consentService;
 
   @override
-  State<_AdaptiveBanner> createState() => _AdaptiveBannerState();
+  State<_StandardBanner> createState() => _StandardBannerState();
 }
 
-class _AdaptiveBannerState extends State<_AdaptiveBanner> {
+class _StandardBannerState extends State<_StandardBanner> {
   BannerAd? _bannerAd;
   BannerAd? _pendingAd;
   Timer? _retryTimer;
@@ -70,10 +67,9 @@ class _AdaptiveBannerState extends State<_AdaptiveBanner> {
   }
 
   @override
-  void didUpdateWidget(covariant _AdaptiveBanner oldWidget) {
+  void didUpdateWidget(covariant _StandardBanner oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.width.round() != widget.width.round() ||
-        oldWidget.orientation != widget.orientation ||
         oldWidget.adUnitId != widget.adUnitId) {
       _disposeCurrentAds();
       _retryCount = 0;
@@ -84,8 +80,7 @@ class _AdaptiveBannerState extends State<_AdaptiveBanner> {
   Future<void> _loadBanner() async {
     final generation = ++_loadGeneration;
     final width = widget.width.floor();
-    final orientation = widget.orientation;
-    if (width <= 0) return;
+    if (width < AdSize.banner.width) return;
 
     try {
       if (!await widget.consentService.canRequestAds()) {
@@ -95,16 +90,7 @@ class _AdaptiveBannerState extends State<_AdaptiveBanner> {
 
       if (!mounted || generation != _loadGeneration) return;
 
-      final size =
-          await AdSize.getLargeAnchoredAdaptiveBannerAdSizeWithOrientation(
-        orientation,
-        width,
-      );
-      if (!mounted || generation != _loadGeneration) return;
-      if (size == null) {
-        _scheduleRetry(generation);
-        return;
-      }
+      const size = AdSize.banner;
 
       final ad = BannerAd(
         adUnitId: widget.adUnitId,
@@ -184,10 +170,12 @@ class _AdaptiveBannerState extends State<_AdaptiveBanner> {
       return const SizedBox.shrink();
     }
 
-    return SizedBox(
-      width: ad.size.width.toDouble(),
-      height: ad.size.height.toDouble(),
-      child: AdWidget(ad: ad),
+    return Center(
+      child: SizedBox(
+        width: ad.size.width.toDouble(),
+        height: ad.size.height.toDouble(),
+        child: AdWidget(ad: ad),
+      ),
     );
   }
 }

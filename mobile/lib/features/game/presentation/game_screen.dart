@@ -1568,9 +1568,9 @@ class _GameScreenState extends ConsumerState<GameScreen>
                     ),
                   if (isTyping)
                     const Positioned(
-                      right: 0,
-                      top: 13,
-                      child: OnlineChatTypingIndicator(),
+                      right: 46,
+                      top: 22,
+                      child: OnlineChatTypingIndicator(compact: true),
                     )
                   else if (hasRecentMessage)
                     Positioned(
@@ -1608,7 +1608,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
         ),
         if (playerId != gameNotifier.onlineLocalPlayerId)
           Positioned(
-            top: 60,
+            top: 18,
             right: 0,
             child: Material(
               color: const Color(0xFF073D22),

@@ -184,6 +184,8 @@ class _PlayerInfoCardState extends State<PlayerInfoCard>
     final cardWidth = widget.twoPlayerLayout
         ? double.infinity
         : math.min(210.0, (MediaQuery.sizeOf(context).width - 32) / 2);
+    final rollArrowAtLeadingEdge = widget.gameState.localPlayerId != null &&
+        widget.player.id != widget.gameState.localPlayerId;
 
     return AnimatedBuilder(
       animation: _animations,
@@ -430,8 +432,9 @@ class _PlayerInfoCardState extends State<PlayerInfoCard>
                 ),
                 if (widget.showRollArrow)
                   Positioned(
-                    left: 0,
-                    right: 0,
+                    left: rollArrowAtLeadingEdge ? null : 0,
+                    right: rollArrowAtLeadingEdge ? 92 : 0,
+                    width: rollArrowAtLeadingEdge ? 42 : null,
                     top: widget.rollArrowPointsUp ? null : -42,
                     bottom: widget.rollArrowPointsUp ? -42 : null,
                     height: 42,
