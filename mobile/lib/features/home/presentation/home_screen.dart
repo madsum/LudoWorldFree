@@ -16,6 +16,7 @@ import '../../../core/network/websocket_service.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/ads/ad_mob_consent_service.dart';
 import '../../../core/ads/rewarded_ad_service.dart';
+import '../../../core/notifications/daily_reward_reminder_service.dart';
 import '../../../core/utils/top_notice.dart';
 import '../../../core/storage/secure_storage_service.dart';
 import '../../../shared/widgets/flying_coin_overlay.dart';
@@ -87,6 +88,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   @override
   void initState() {
     super.initState();
+    // Apply the opt-out-by-default reminder preference as soon as the lobby opens.
+    ref.read(dailyRewardReminderServiceProvider);
     _waitForStartupUser();
     _voiceCallService = ref.read(voiceCallServiceProvider);
     _voiceCallService.addListener(_handleVoiceCallServiceChanged);
@@ -1306,6 +1309,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       context: context,
       barrierDismissible: false,
       builder: (context) => AlertDialog(
+        scrollable: true,
         backgroundColor: AppColors.bgNavy,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(20),
@@ -1327,10 +1331,47 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         content: Consumer(
           builder: (context, ref, _) {
             final audio = ref.watch(gameAudioServiceProvider);
+            final rewardReminder =
+                ref.watch(dailyRewardReminderServiceProvider);
             return Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                Container(
+                  margin: const EdgeInsets.only(bottom: 12),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withOpacity(0.06),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: Colors.white12),
+                  ),
+                  child: SwitchListTile.adaptive(
+                    contentPadding:
+                        const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+                    secondary: const Icon(Icons.card_giftcard_rounded,
+                        color: AppColors.gold),
+                    title: Text('Daily reward reminder',
+                        style: GoogleFonts.poppins(
+                            color: Colors.white, fontWeight: FontWeight.w600)),
+                    subtitle: Text('Get a notification every 24 hours',
+                        style: GoogleFonts.poppins(
+                            color: Colors.white60, fontSize: 12)),
+                    value: rewardReminder.enabled,
+                    onChanged: (enabled) {
+                      unawaited(() async {
+                        final saved =
+                            await rewardReminder.setEnabled(enabled);
+                        if (!saved && context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text(
+                                  'Allow notifications to enable the daily reward reminder.'),
+                            ),
+                          );
+                        }
+                      }());
+                    },
+                  ),
+                ),
                 SwitchListTile.adaptive(
                   contentPadding: EdgeInsets.zero,
                   secondary: const Icon(Icons.music_note_rounded,

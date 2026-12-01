@@ -37,6 +37,7 @@ dependencies:
   sign_in_with_apple: ^8.2.0
   flutter_web_auth_2: ^6.1.0
   audioplayers: ^6.8.1
+  flutter_local_notifications: ^19.5.0
   vibration: ^3.2.1
   flutter_webrtc:
     git:

@@ -25,6 +25,19 @@ class SecureStorageService {
     return _storage.read(key: 'game_music_track');
   }
 
+  Future<void> saveDailyRewardReminderEnabled(bool enabled) async {
+    await _storage.write(
+      key: 'daily_reward_reminder_enabled',
+      value: enabled.toString(),
+    );
+  }
+
+  Future<bool?> getDailyRewardReminderEnabled() async {
+    final value = await _storage.read(key: 'daily_reward_reminder_enabled');
+    if (value == null) return null;
+    return value == 'true';
+  }
+
   Future<void> clearPendingReferralCode() async {
     await _storage.delete(key: 'pending_referral_code');
   }
