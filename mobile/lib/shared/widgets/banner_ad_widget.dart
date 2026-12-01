@@ -19,18 +19,21 @@ class BannerAdWidget extends StatelessWidget {
     if (kIsWeb) return const SizedBox.shrink();
     final adUnitId = AdConfig.bannerAdUnitId;
 
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final screenWidth = MediaQuery.sizeOf(context).width;
-        final availableWidth = constraints.hasBoundedWidth
-            ? math.min(screenWidth, constraints.maxWidth).toDouble()
-            : screenWidth;
-        return _StandardBanner(
-          width: availableWidth,
-          adUnitId: adUnitId,
-          consentService: consentService,
-        );
-      },
+    return SizedBox(
+      height: AdSize.banner.height.toDouble(),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final screenWidth = MediaQuery.sizeOf(context).width;
+          final availableWidth = constraints.hasBoundedWidth
+              ? math.min(screenWidth, constraints.maxWidth).toDouble()
+              : screenWidth;
+          return _StandardBanner(
+            width: availableWidth,
+            adUnitId: adUnitId,
+            consentService: consentService,
+          );
+        },
+      ),
     );
   }
 }

@@ -14,6 +14,7 @@ import '../../../../core/utils/top_notice.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../../core/network/websocket_service.dart';
 import '../../../auth/presentation/controllers/auth_controller.dart';
+import '../../../../shared/widgets/music_volume_sheet.dart';
 import '../../../game/domain/models/game_mode.dart';
 import '../../../game/domain/models/ludo_color.dart';
 import '../../../game/domain/models/player_model.dart';
@@ -1130,20 +1131,44 @@ class _OnlineMatchmakingDialogState
               child: Consumer(
                 builder: (context, ref, _) {
                   final audio = ref.watch(gameAudioServiceProvider);
-                  return Material(
-                    color: const Color(0xFFFFC107),
-                    shape: const CircleBorder(),
-                    child: IconButton(
-                      onPressed: () =>
-                          audio.setMusicEnabled(!audio.musicEnabled),
-                      tooltip: audio.musicEnabled ? 'Mute music' : 'Enable music',
-                      icon: Icon(
-                        audio.musicEnabled
-                            ? Icons.music_note_rounded
-                            : Icons.music_off_rounded,
-                        color: const Color(0xFF3D0909),
+                  return Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Material(
+                        color: const Color(0xFFFFC107),
+                        shape: const CircleBorder(),
+                        child: IconButton(
+                          onPressed: () =>
+                              audio.setMusicEnabled(!audio.musicEnabled),
+                          tooltip:
+                              audio.musicEnabled ? 'Mute music' : 'Enable music',
+                          icon: Icon(
+                            audio.musicEnabled
+                                ? Icons.music_note_rounded
+                                : Icons.music_off_rounded,
+                            color: const Color(0xFFFFD54F),
+                          ),
+                        ),
                       ),
-                    ),
+                      const SizedBox(width: 8),
+                      Material(
+                        color: const Color(0xFFFFC107),
+                        shape: const CircleBorder(),
+                        child: IconButton(
+                          onPressed: () => unawaited(
+                              MusicVolumeSheet.show(context, audio)),
+                          tooltip: 'Music volume',
+                          icon: Image.asset(
+                            'assets/images/sound-control.webp',
+                            width: 24,
+                            height: 24,
+                            fit: BoxFit.contain,
+                            color: const Color(0xFF3D0909),
+                            colorBlendMode: BlendMode.srcIn,
+                          ),
+                        ),
+                      ),
+                    ],
                   );
                 },
               ),

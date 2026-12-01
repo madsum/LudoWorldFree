@@ -435,8 +435,8 @@ class _PlayerInfoCardState extends State<PlayerInfoCard>
                     left: rollArrowAtLeadingEdge ? null : 0,
                     right: rollArrowAtLeadingEdge ? 92 : 0,
                     width: rollArrowAtLeadingEdge ? 42 : null,
-                    top: widget.rollArrowPointsUp ? null : -42,
-                    bottom: widget.rollArrowPointsUp ? -42 : null,
+                    top: widget.rollArrowPointsUp ? null : -52,
+                    bottom: widget.rollArrowPointsUp ? -52 : null,
                     height: 42,
                     child: Center(
                       child: Transform.translate(

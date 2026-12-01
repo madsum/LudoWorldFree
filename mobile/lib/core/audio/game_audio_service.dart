@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter/widgets.dart';
 
 import '../storage/secure_storage_service.dart';
 
@@ -37,9 +38,10 @@ enum GameMusicTrack {
   }
 }
 
-class GameAudioService extends ChangeNotifier {
+class GameAudioService extends ChangeNotifier with WidgetsBindingObserver {
   GameAudioService(this._storage) {
-    _settingsReady = _loadSavedGameMusicTrack();
+    WidgetsBinding.instance.addObserver(this);
+    _settingsReady = _loadSavedAudioSettings();
   }
 
   final AudioPlayer _musicPlayer = AudioPlayer();
@@ -50,6 +52,7 @@ class GameAudioService extends ChangeNotifier {
   );
 
   bool _musicEnabled = true;
+  double _musicVolume = 0.7;
   bool _effectsEnabled = true;
   bool _playingGameMusic = false;
   bool _previewingGameMusic = false;
@@ -64,6 +67,7 @@ class GameAudioService extends ChangeNotifier {
   int _musicRequestId = 0;
   int _effectRequestId = 0;
   int _gameMusicTrackRevision = 0;
+  int _musicVolumeRevision = 0;
   String? _currentEffectAsset;
   Future<void> _musicQueue = Future<void>.value();
   Future<void> _effectQueue = Future<void>.value();
@@ -71,6 +75,7 @@ class GameAudioService extends ChangeNotifier {
   late final Future<void> _settingsReady;
 
   bool get musicEnabled => _musicEnabled;
+  double get musicVolume => _musicVolume;
   bool get effectsEnabled => _effectsEnabled;
   GameMusicTrack get gameMusicTrack => _gameMusicTrack;
   bool get isPreviewingGameMusic => _previewingGameMusic;
@@ -124,18 +129,28 @@ class GameAudioService extends ChangeNotifier {
     }
   }
 
-  Future<void> _loadSavedGameMusicTrack() async {
+  Future<void> _loadSavedAudioSettings() async {
     try {
-      final savedTrackId = await _storage.getGameMusicTrack();
+      final volumeRevision = _musicVolumeRevision;
+      final savedValues = await Future.wait([
+        _storage.getGameMusicTrack(),
+        _storage.getMusicVolume(),
+      ]);
+      final savedTrackId = savedValues[0] as String?;
+      final savedVolume = savedValues[1] as double?;
       final savedTrack = GameMusicTrack.fromId(savedTrackId);
-      if (savedTrack == null || _gameMusicTrackRevision != 0 || _disposed) {
-        return;
+      if (savedTrack != null && _gameMusicTrackRevision == 0 && !_disposed) {
+        _gameMusicTrack = savedTrack;
       }
-      _gameMusicTrack = savedTrack;
-      notifyListeners();
-      if (_playingGameMusic) await _playMusic(savedTrack.assetPath);
+      if (savedVolume != null && volumeRevision == _musicVolumeRevision) {
+        _musicVolume = savedVolume.clamp(0.0, 1.0).toDouble();
+      }
+      if (!_disposed) notifyListeners();
+      if (_playingGameMusic && !_disposed) {
+        await _playMusic(_gameMusicTrack.assetPath);
+      }
     } catch (error) {
-      debugPrint('Could not load saved game music selection: $error');
+      debugPrint('Could not load saved music settings: $error');
     }
   }
 
@@ -154,6 +169,8 @@ class GameAudioService extends ChangeNotifier {
         // player's MediaPlayer when the effect finishes.
         await _musicPlayer.setAudioContext(_mixingAudioContext);
         await _musicPlayer.setReleaseMode(ReleaseMode.loop);
+        if (requestId != _musicRequestId || !_musicEnabled || _disposed) return;
+        await _musicPlayer.setVolume(_musicVolume);
         if (requestId != _musicRequestId || !_musicEnabled || _disposed) return;
         await _musicPlayer.play(AssetSource(asset));
         if (requestId == _musicRequestId && _musicShouldBePlaying) {
@@ -256,17 +273,63 @@ class GameAudioService extends ChangeNotifier {
     return _enqueueMusicOperation(() async {
       if (requestId != _musicRequestId) return;
       try {
-        await _musicPlayer.pause();
+        await _musicPlayer.stop();
       } catch (error) {
-        debugPrint('Could not pause music: $error');
+        debugPrint('Could not stop background music: $error');
       }
     });
+  }
+
+  Future<void> stopAllAudio() async {
+    await Future.wait([stopMusic(), _stopEffects()]);
+  }
+
+  Future<void> _stopEffects() async {
+    final requestId = ++_effectRequestId;
+    _currentEffectAsset = null;
+    try {
+      await _enqueueEffectOperation(() async {
+        if (requestId != _effectRequestId) return;
+        await _effectPlayer.stop();
+      });
+    } catch (error) {
+      debugPrint('Could not stop sound effects: $error');
+    }
   }
 
   Future<void> resumeMusic() async {
     if (!_musicEnabled || _currentMusic == null || _disposed) return;
     _musicShouldBePlaying = true;
     await _playMusic(_currentMusic!);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(resumeMusic());
+    } else {
+      unawaited(pauseMusic());
+      unawaited(_stopEffects());
+    }
+  }
+
+  Future<void> setMusicVolume(double volume) async {
+    final nextVolume = volume.clamp(0.0, 1.0).toDouble();
+    if ((_musicVolume - nextVolume).abs() < 0.001) return;
+    _musicVolume = nextVolume;
+    _musicVolumeRevision++;
+    notifyListeners();
+    try {
+      await _storage.saveMusicVolume(nextVolume);
+    } catch (error) {
+      debugPrint('Could not save music volume: $error');
+    }
+    if (_disposed || _currentMusic == null) return;
+    try {
+      await _enqueueMusicOperation(() => _musicPlayer.setVolume(nextVolume));
+    } catch (error) {
+      debugPrint('Could not adjust music volume: $error');
+    }
   }
 
   Future<void> setMusicEnabled(bool enabled) async {
@@ -345,6 +408,7 @@ class GameAudioService extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    WidgetsBinding.instance.removeObserver(this);
     _musicShouldBePlaying = false;
     _effectRequestId++;
     _currentEffectAsset = null;

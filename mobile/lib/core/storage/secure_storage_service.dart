@@ -25,6 +25,15 @@ class SecureStorageService {
     return _storage.read(key: 'game_music_track');
   }
 
+  Future<void> saveMusicVolume(double volume) async {
+    await _storage.write(key: 'music_volume', value: volume.toString());
+  }
+
+  Future<double?> getMusicVolume() async {
+    final value = await _storage.read(key: 'music_volume');
+    return value == null ? null : double.tryParse(value);
+  }
+
   Future<void> saveDailyRewardReminderEnabled(bool enabled) async {
     await _storage.write(
       key: 'daily_reward_reminder_enabled',

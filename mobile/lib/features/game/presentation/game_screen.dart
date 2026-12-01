@@ -34,6 +34,7 @@ import '../../home/presentation/widgets/incoming_buddy_request_dialog.dart';
 import '../../home/presentation/widgets/incoming_voice_call_dialog.dart';
 import 'widgets/player_info_card.dart';
 import 'widgets/victory_dialog.dart';
+import '../../../shared/widgets/music_volume_sheet.dart';
 
 class GameScreen extends ConsumerStatefulWidget {
   const GameScreen({super.key});
@@ -285,11 +286,12 @@ class _GameScreenState extends ConsumerState<GameScreen>
             gameNotifier.forfeitDisconnectedOpponent(leavingPlayerId);
             return;
           }
+          unawaited(ref.read(gameAudioServiceProvider).stopAllAudio());
           unawaited(ref.read(webSocketServiceProvider).leaveRoom());
           gameNotifier.clearOnlineMatch();
           Future<void>.delayed(const Duration(seconds: 25), () {
             if (mounted && gameNotifier.onlineRoomId == null) {
-              context.go('/home');
+              unawaited(_returnHomeToLobby());
             }
           });
         }
@@ -431,7 +433,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
         }
 
         if (next.isGameOver && previous?.isGameOver != true) {
-          unawaited(ref.read(gameAudioServiceProvider).stopMusic());
+          unawaited(ref.read(gameAudioServiceProvider).stopAllAudio());
           final gameNotifier = ref.read(gameControllerProvider.notifier);
           if (gameNotifier.isOnlineMode &&
               next.winnerIds.contains(gameNotifier.onlineLocalPlayerId)) {
@@ -560,10 +562,8 @@ class _GameScreenState extends ConsumerState<GameScreen>
     final gameNotifier = ref.read(gameControllerProvider.notifier);
     if (lifecycleState == AppLifecycleState.resumed) {
       gameNotifier.resumeTurnTimer();
-      unawaited(ref.read(gameAudioServiceProvider).resumeMusic());
     } else {
       gameNotifier.pauseTurnTimer();
-      unawaited(ref.read(gameAudioServiceProvider).pauseMusic());
     }
   }
 
@@ -577,7 +577,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
     _bellAlertTimer?.cancel();
     _bellAlertCooldownTimer?.cancel();
     _opponentDisconnectTimer?.cancel();
-    unawaited(ref.read(gameAudioServiceProvider).stopMusic());
+    unawaited(ref.read(gameAudioServiceProvider).stopAllAudio());
     _chatMessages.dispose();
     for (final entry in _emojiFlights.toList()) {
       entry.remove();
@@ -1129,6 +1129,8 @@ class _GameScreenState extends ConsumerState<GameScreen>
                       consentService: ref.read(adMobConsentServiceProvider),
                     ),
 
+                  if (!gameState.isGameOver) const SizedBox(height: 10),
+
                   if (!isTwoPlayerMode && !gameState.isGameOver)
                     _buildBackButtonRow(context, audioService),
 
@@ -1152,9 +1154,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
                                 isCurrentTurn: gameState.currentTurnIndex == 0,
                                 onRoll: () => gameNotifier.rollDice(),
                                 compact: true,
-                                showRollArrow: isPlayerRollTurn &&
-                                    gameState.currentTurnIndex == 0,
-                                rollArrowPointsUp: true,
+                                showRollArrow: false,
                                 onBuddyRequest:
                                     _buddyRequestFor(gameState.players[0].id),
                               ),
@@ -1170,9 +1170,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
                                 isCurrentTurn: gameState.currentTurnIndex == 1,
                                 onRoll: () => gameNotifier.rollDice(),
                                 compact: true,
-                                showRollArrow: isPlayerRollTurn &&
-                                    gameState.currentTurnIndex == 1,
-                                rollArrowPointsUp: true,
+                                showRollArrow: false,
                                 onBuddyRequest:
                                     _buddyRequestFor(gameState.players[1].id),
                               ),
@@ -1187,36 +1185,42 @@ class _GameScreenState extends ConsumerState<GameScreen>
                   // Main Interactive Ludo Board
                   Expanded(
                     child: LayoutBuilder(
-                      builder: (context, _) {
-                        return Stack(
-                          children: [
-                            Center(
-                              child: RotatedBox(
-                                quarterTurns: boardQuarterTurns,
-                                child: LudoBoardWidget(
-                                  gameState: gameState,
-                                  onPawnTap: (pawn) =>
-                                      gameNotifier.movePawn(pawn),
-                                  orientationQuarterTurns: boardQuarterTurns,
-                                  compactFrame: !isTwoPlayerMode,
-                                  localPlayerId:
-                                      gameNotifier.onlineLocalPlayerId,
-                                  onBellTap: gameNotifier.isOnlineMode &&
-                                          !gameState.isGameOver
-                                      ? _ringPlayerBell
-                                      : null,
-                                  alertedPlayerColor: _bellAlertedPlayerColor,
-                                  unavailableBellPlayerIds:
-                                      _disconnectedOnlinePlayerIds,
-                                  existingBuddyOrRequestPlayerIds:
-                                      _existingBuddyOrRequestPlayerIds,
-                                  onBuddyRequestTap: gameNotifier.isOnlineMode
-                                      ? _sendBuddyRequest
-                                      : null,
-                                ),
+                      builder: (context, constraints) {
+                        final boardSize = math.min(
+                          constraints.maxWidth,
+                          constraints.maxHeight,
+                        );
+                        if (!boardSize.isFinite || boardSize <= 0) {
+                          return const SizedBox.shrink();
+                        }
+                        return Center(
+                          child: SizedBox.square(
+                            dimension: boardSize,
+                            child: RotatedBox(
+                              quarterTurns: boardQuarterTurns,
+                              child: LudoBoardWidget(
+                                gameState: gameState,
+                                onPawnTap: (pawn) =>
+                                    gameNotifier.movePawn(pawn),
+                                orientationQuarterTurns: boardQuarterTurns,
+                                compactFrame: !isTwoPlayerMode,
+                                localPlayerId:
+                                    gameNotifier.onlineLocalPlayerId,
+                                onBellTap: gameNotifier.isOnlineMode &&
+                                        !gameState.isGameOver
+                                    ? _ringPlayerBell
+                                    : null,
+                                alertedPlayerColor: _bellAlertedPlayerColor,
+                                unavailableBellPlayerIds:
+                                    _disconnectedOnlinePlayerIds,
+                                existingBuddyOrRequestPlayerIds:
+                                    _existingBuddyOrRequestPlayerIds,
+                                onBuddyRequestTap: gameNotifier.isOnlineMode
+                                    ? _sendBuddyRequest
+                                    : null,
                               ),
                             ),
-                          ],
+                          ),
                         );
                       },
                     ),
@@ -1293,6 +1297,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
                                 _chatAttachedToPlayerCard(
                                   playerId: gameState.players[3].id,
                                   showChatButton: true,
+                                  indicatorsAboveCard: true,
                                   onBuddyRequest:
                                       _buddyRequestFor(gameState.players[3].id),
                                   card: PlayerInfoCard(
@@ -1304,13 +1309,13 @@ class _GameScreenState extends ConsumerState<GameScreen>
                                     compact: true,
                                     onBuddyRequest: _buddyRequestFor(
                                         gameState.players[3].id),
-                                    showRollArrow: isPlayerRollTurn &&
-                                        gameState.currentTurnIndex == 3,
+                                    showRollArrow: false,
                                   ),
                                 ),
                               if (gameState.players.length > 2)
                                 _chatAttachedToPlayerCard(
                                   playerId: gameState.players[2].id,
+                                  indicatorsAboveCard: true,
                                   onBuddyRequest:
                                       _buddyRequestFor(gameState.players[2].id),
                                   card: PlayerInfoCard(
@@ -1322,8 +1327,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
                                     compact: true,
                                     onBuddyRequest: _buddyRequestFor(
                                         gameState.players[2].id),
-                                    showRollArrow: isPlayerRollTurn &&
-                                        gameState.currentTurnIndex == 2,
+                                    showRollArrow: false,
                                   ),
                                 ),
                             ],
@@ -1387,7 +1391,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
                             players: gameState.players,
                           );
                         },
-                        onExitToLobby: () => context.go('/home'),
+                        onExitToLobby: () => unawaited(_returnHomeToLobby()),
                       ),
                     ],
                   ),
@@ -1435,6 +1439,15 @@ class _GameScreenState extends ConsumerState<GameScreen>
             onPressed: () => audioService.setMusicEnabled(
               !audioService.musicEnabled,
             ),
+          ),
+          const SizedBox(width: 8),
+          _FloatingAudioButton(
+            tooltip: 'Music volume',
+            icon: Icons.volume_up_rounded,
+            iconAsset: 'assets/images/sound-control.webp',
+            isEnabled: true,
+            onPressed: () =>
+                unawaited(MusicVolumeSheet.show(context, audioService)),
           ),
           const SizedBox(width: 8),
           _FloatingAudioButton(
@@ -1536,6 +1549,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
     required Widget card,
     required String playerId,
     bool showChatButton = false,
+    bool indicatorsAboveCard = false,
     VoidCallback? onBuddyRequest,
   }) {
     final gameNotifier = ref.read(gameControllerProvider.notifier);
@@ -1545,48 +1559,89 @@ class _GameScreenState extends ConsumerState<GameScreen>
 
     final isTyping = _typingPlayerId == playerId;
     final hasRecentMessage = _latestChatMessage?.playerId == playerId;
+    if (gameNotifier.currentState.players.length == 4) {
+      final gameState = gameNotifier.currentState;
+      final isRollTurn = !gameState.isGameOver &&
+          gameState.turnPhase == GameTurnPhase.rollDice &&
+          !gameState.currentPlayer.isBot &&
+          !gameState.currentPlayer.isEliminated &&
+          gameState.currentPlayer.id == playerId;
+      final indicatorWidth = math.min(
+        210.0,
+        (MediaQuery.sizeOf(context).width - 32) / 2,
+      );
+      final playerCard = KeyedSubtree(
+        key: _playerCardKeys.putIfAbsent(
+          playerId,
+          () => GlobalKey(debugLabel: 'player-card-$playerId'),
+        ),
+        child: onBuddyRequest == null
+            ? card
+            : Listener(
+                behavior: HitTestBehavior.opaque,
+                onPointerDown: (_) => onBuddyRequest(),
+                child: card,
+              ),
+      );
+      final indicators = SizedBox(
+        width: indicatorWidth,
+        height: 44,
+        child: Row(
+          children: [
+            SizedBox(
+              width: 44,
+              child: isRollTurn
+                  ? Icon(
+                      indicatorsAboveCard
+                          ? Icons.arrow_downward_rounded
+                          : Icons.arrow_upward_rounded,
+                      color: Colors.white,
+                      size: 38,
+                      shadows: const [
+                        Shadow(color: Colors.white, blurRadius: 12),
+                        Shadow(color: Colors.white70, blurRadius: 5),
+                      ],
+                    )
+                  : null,
+            ),
+            if (showChatButton && gameNotifier.onlineLocalPlayerId != null)
+              OnlineChatButton(
+                compact: true,
+                onPressed: () => _openOnlineChat(context),
+              ),
+            if (isTyping)
+              const OnlineChatTypingIndicator(compact: true)
+            else if (hasRecentMessage)
+              Expanded(
+                child: IgnorePointer(
+                  child: OnlineChatMessageBubble(
+                    text: _latestChatMessage!.text,
+                    compact: true,
+                  ),
+                ),
+              )
+            else
+              const Spacer(),
+            if (playerId != gameNotifier.onlineLocalPlayerId)
+              _emojiReactionButton(playerId),
+          ],
+        ),
+      );
+
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        children: indicatorsAboveCard
+            ? [indicators, playerCard]
+            : [playerCard, indicators],
+      );
+    }
+
     final playerCard = Stack(
       clipBehavior: Clip.none,
       children: [
         Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            SizedBox(
-              height: 60,
-              child: Stack(
-                clipBehavior: Clip.none,
-                children: [
-                  if (showChatButton &&
-                      gameNotifier.onlineLocalPlayerId != null)
-                    Positioned(
-                      left: 0,
-                      top: 11,
-                      child: OnlineChatButton(
-                        compact: true,
-                        onPressed: () => _openOnlineChat(context),
-                      ),
-                    ),
-                  if (isTyping)
-                    const Positioned(
-                      right: 46,
-                      top: 22,
-                      child: OnlineChatTypingIndicator(compact: true),
-                    )
-                  else if (hasRecentMessage)
-                    Positioned(
-                      left: showChatButton ? 52 : 0,
-                      right: 0,
-                      top: 2,
-                      child: IgnorePointer(
-                        child: OnlineChatMessageBubble(
-                          text: _latestChatMessage!.text,
-                          compact: true,
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
             Stack(
               key: _playerCardKeys.putIfAbsent(
                 playerId,
@@ -1606,9 +1661,36 @@ class _GameScreenState extends ConsumerState<GameScreen>
             ),
           ],
         ),
+        if (showChatButton && gameNotifier.onlineLocalPlayerId != null)
+          Positioned(
+            left: 0,
+            bottom: 0,
+            child: OnlineChatButton(
+              compact: true,
+              onPressed: () => _openOnlineChat(context),
+            ),
+          ),
+        if (isTyping)
+          const Positioned(
+            left: 0,
+            bottom: -8,
+            child: OnlineChatTypingIndicator(compact: true),
+          )
+        else if (hasRecentMessage)
+          Positioned(
+            left: showChatButton ? 52 : 0,
+            right: 0,
+            bottom: -14,
+            child: IgnorePointer(
+              child: OnlineChatMessageBubble(
+                text: _latestChatMessage!.text,
+                compact: true,
+              ),
+            ),
+          ),
         if (playerId != gameNotifier.onlineLocalPlayerId)
           Positioned(
-            top: 18,
+            bottom: 0,
             right: 0,
             child: Material(
               color: const Color(0xFF073D22),
@@ -1647,6 +1729,38 @@ class _GameScreenState extends ConsumerState<GameScreen>
 
     return playerCard;
   }
+
+  Widget _emojiReactionButton(String playerId) => Material(
+        color: const Color(0xFF073D22),
+        shape: const CircleBorder(),
+        child: InkWell(
+          onTap: () => _openEmojiPicker(playerId),
+          customBorder: const CircleBorder(),
+          child: Container(
+            width: 42,
+            height: 42,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              border: Border.all(
+                color: const Color(0xFF35F26B),
+                width: 2.5,
+              ),
+              boxShadow: const [
+                BoxShadow(
+                  color: Color(0xAA24EA59),
+                  blurRadius: 12,
+                  spreadRadius: 1,
+                ),
+              ],
+            ),
+            child: const Icon(
+              Icons.emoji_emotions_rounded,
+              color: Color(0xFF49F478),
+              size: 27,
+            ),
+          ),
+        ),
+      );
 
   VoidCallback? _buddyRequestFor(String playerId) {
     final gameNotifier = ref.read(gameControllerProvider.notifier);
@@ -1986,7 +2100,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
           return;
         }
         final matchCompleted = gameNotifier.forfeitHumanPlayer();
-        if (!matchCompleted) context.go('/home');
+        if (!matchCompleted) unawaited(_returnHomeToLobby());
       },
       onNo: () {},
     );
@@ -1994,10 +2108,16 @@ class _GameScreenState extends ConsumerState<GameScreen>
 
   Future<void> _leaveOnlineGame() async {
     final gameNotifier = ref.read(gameControllerProvider.notifier);
+    await ref.read(gameAudioServiceProvider).stopAllAudio();
     await ref.read(webSocketServiceProvider).leaveRoom();
     final playerId = ref.read(authControllerProvider).user?.id;
     if (playerId != null) unawaited(_cancelOnlineMatch(playerId));
     gameNotifier.clearOnlineMatch();
+    if (mounted) context.go('/home');
+  }
+
+  Future<void> _returnHomeToLobby() async {
+    await ref.read(gameAudioServiceProvider).stopAllAudio();
     if (mounted) context.go('/home');
   }
 }
@@ -2144,12 +2264,14 @@ class _FloatingAudioButton extends StatelessWidget {
   const _FloatingAudioButton({
     required this.tooltip,
     required this.icon,
+    this.iconAsset,
     required this.isEnabled,
     required this.onPressed,
   });
 
   final String tooltip;
   final IconData icon;
+  final String? iconAsset;
   final bool isEnabled;
   final VoidCallback onPressed;
 
@@ -2170,11 +2292,20 @@ class _FloatingAudioButton extends StatelessWidget {
               padding: EdgeInsets.zero,
               constraints: const BoxConstraints.tightFor(width: 44, height: 44),
               splashRadius: 21,
-              icon: Icon(
-                icon,
-                color: isEnabled ? AppColors.gold : Colors.white54,
-                size: 21,
-              ),
+              icon: iconAsset == null
+                  ? Icon(
+                      icon,
+                      color: isEnabled ? AppColors.gold : Colors.white54,
+                      size: 21,
+                    )
+                  : Image.asset(
+                      iconAsset!,
+                      width: 21,
+                      height: 21,
+                      fit: BoxFit.contain,
+                      color: AppColors.gold,
+                      colorBlendMode: BlendMode.srcIn,
+                    ),
             ),
           ),
         ),
