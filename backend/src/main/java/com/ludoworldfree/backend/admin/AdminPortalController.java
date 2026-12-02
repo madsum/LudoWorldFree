@@ -50,6 +50,21 @@ public class AdminPortalController {
             Map.entry("receivedCount", rs.getInt("received_count")),
             Map.entry("createdAt", rs.getTimestamp("created_at").toInstant().toString()),
             Map.entry("sentAt", rs.getTimestamp("sent_at").toInstant().toString()));
+    private static final RowMapper<Map<String, Object>> ANNOUNCEMENT_MAILBOX_ROW = (rs, row) -> {
+        Map<String, Object> announcement = new LinkedHashMap<>();
+        announcement.put("id", rs.getString("id"));
+        announcement.put("category", rs.getString("category"));
+        announcement.put("title", rs.getString("title"));
+        announcement.put("message", rs.getString("message"));
+        announcement.put("displayType", rs.getString("display_type"));
+        announcement.put("expiresAt", rs.getTimestamp("expires_at").toInstant().toString());
+        announcement.put("active", rs.getBoolean("active"));
+        announcement.put("receivedCount", rs.getInt("received_count"));
+        announcement.put("createdAt", rs.getTimestamp("created_at").toInstant().toString());
+        announcement.put("sentAt", rs.getTimestamp("sent_at").toInstant().toString());
+        announcement.put("read", rs.getBoolean("is_read"));
+        return announcement;
+    };
     private static final RowMapper<Map<String, Object>> FEEDBACK_ROW = (rs, row) -> Map.ofEntries(
             Map.entry("id", rs.getString("id")), Map.entry("playerId", rs.getString("player_id")),
             Map.entry("playerName", rs.getString("player_name")), Map.entry("platform", rs.getString("platform")),
@@ -286,6 +301,60 @@ public class AdminPortalController {
             HttpServletRequest request) {
         requireGameClient(key, request, "latest-announcements");
         return jdbc.query("SELECT * FROM ludo_admin_announcements WHERE active=TRUE AND expires_at>CURRENT_TIMESTAMP ORDER BY created_at DESC", ANNOUNCEMENT_ROW);
+    }
+
+    @GetMapping("/announcements/mailbox")
+    public List<Map<String, Object>> playerAnnouncementMailbox(
+            @RequestHeader(value = "x-game-client-key", required = false) String key,
+            @RequestParam String playerId, HttpServletRequest request) {
+        requireGameClient(key, request, "announcement-mailbox");
+        validatePlayerId(playerId);
+        return jdbc.query("SELECT a.*, (r.announcement_id IS NOT NULL) AS is_read "
+                        + "FROM ludo_admin_announcements a "
+                        + "LEFT JOIN ludo_admin_announcement_reads r "
+                        + "ON r.announcement_id=a.id AND r.player_id=? "
+                        + "WHERE a.active=TRUE "
+                        + "ORDER BY a.created_at DESC LIMIT 100",
+                ANNOUNCEMENT_MAILBOX_ROW, playerId);
+    }
+
+    @PostMapping("/announcements/mailbox/read")
+    public Map<String, Object> markAnnouncementMailboxRead(
+            @RequestHeader(value = "x-game-client-key", required = false) String key,
+            @RequestBody Map<String, Object> body, HttpServletRequest request) {
+        requireGameClient(key, request, "announcement-mailbox-read");
+        String playerId = clean(body.get("playerId"));
+        validatePlayerId(playerId);
+        Object rawIds = body.get("announcementIds");
+        if (!(rawIds instanceof List<?> ids) || ids.isEmpty() || ids.size() > 100) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Valid announcementIds are required.");
+        }
+        List<String> announcementIds = ids.stream()
+                .map(value -> value instanceof String id ? id : "")
+                .filter(id -> !id.isBlank() && id.length() <= 64)
+                .distinct()
+                .toList();
+        if (announcementIds.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "No valid announcementIds were supplied.");
+        }
+        int markedRead = 0;
+        for (String id : announcementIds) {
+            int changed = jdbc.update("UPDATE ludo_admin_announcement_reads "
+                            + "SET read_at=COALESCE(read_at,CURRENT_TIMESTAMP) "
+                            + "WHERE player_id=? AND announcement_id=?",
+                    playerId, id);
+            if (changed == 0) {
+                changed = jdbc.update("INSERT INTO ludo_admin_announcement_reads "
+                                + "(announcement_id,player_id,read_at) "
+                                + "SELECT id,?,CURRENT_TIMESTAMP FROM ludo_admin_announcements "
+                                + "WHERE id=? AND active=TRUE",
+                        playerId, id);
+            }
+            markedRead += changed;
+        }
+        return Map.of("markedRead", markedRead);
     }
 
     @PostMapping("/presence/heartbeat")

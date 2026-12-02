@@ -30,6 +30,8 @@ class AdminBroadcastService {
     receiveTimeout: const Duration(seconds: 10),
   ));
   final Set<String> _seenAnnouncementIds = <String>{};
+  final List<Map<String, dynamic>> _announcementMailbox =
+      <Map<String, dynamic>>[];
 
   WebSocketChannel? _channel;
   StreamSubscription<dynamic>? _socketSubscription;
@@ -40,9 +42,48 @@ class AdminBroadcastService {
   int _reconnectAttempts = 0;
   bool _disposed = false;
   Future<void>? _seenIdsLoad;
+  Future<void>? _mailboxLoad;
+  Future<void> _mailboxWriteQueue = Future<void>.value();
 
   Stream<Map<String, dynamic>> get events => _events.stream;
   bool get isConnected => _channel != null;
+  int get unreadAnnouncementCount => _announcementMailbox
+      .where((announcement) => announcement['read'] != true)
+      .length;
+
+  Future<List<Map<String, dynamic>>> loadAnnouncementMailbox() async {
+    await _ensureMailboxLoaded();
+    return _announcementMailbox
+        .map((announcement) => Map<String, dynamic>.from(announcement))
+        .toList(growable: false);
+  }
+
+  Future<int> loadUnreadAnnouncementCount() async {
+    await _ensureMailboxLoaded();
+    return unreadAnnouncementCount;
+  }
+
+  Future<void> refreshAnnouncementMailbox() async {
+    final playerId = _playerId;
+    if (playerId != null) await _fetchPlayerMailbox(playerId);
+  }
+
+  Future<void> markAnnouncementRead(String id) async {
+    await _ensureMailboxLoaded();
+    final index = _announcementMailbox
+        .indexWhere((announcement) => announcement['id']?.toString() == id);
+    if (index < 0 || _announcementMailbox[index]['read'] == true) return;
+    _announcementMailbox[index] = {
+      ..._announcementMailbox[index],
+      'read': true,
+    };
+    await _persistMailbox();
+    _notifyMailboxChanged();
+    final playerId = _playerId;
+    if (playerId != null) {
+      await _syncReadAnnouncements(playerId, <String>[id]);
+    }
+  }
 
   Future<void> connect(String playerId) async {
     if (_disposed || AppConstants.gameClientKey.isEmpty || playerId.isEmpty) {
@@ -52,7 +93,7 @@ class AdminBroadcastService {
     if (_playerId == playerId && _channel != null) return;
     await disconnect();
     _playerId = playerId;
-    await _fetchLatest();
+    await _fetchPlayerMailbox(playerId);
     await _openSocket();
   }
 
@@ -164,7 +205,7 @@ class AdminBroadcastService {
           announcements.length.toString() + ' active announcement(s).');
       for (final item in announcements) {
         if (item is Map) {
-          await _emitAnnouncement(Map<String, dynamic>.from(item));
+          await _cacheAnnouncement(Map<String, dynamic>.from(item));
         }
       }
     } on DioException catch (error) {
@@ -175,10 +216,155 @@ class AdminBroadcastService {
     }
   }
 
+  Future<void> _fetchPlayerMailbox(String playerId) async {
+    if (_disposed || AppConstants.gameClientKey.isEmpty || playerId.isEmpty) {
+      return;
+    }
+    try {
+      await _ensureSeenIdsLoaded();
+      await _ensureMailboxLoaded();
+      final response = await _dio.get<List<dynamic>>(
+        'announcements/mailbox',
+        queryParameters: {'playerId': playerId},
+        options: Options(headers: {
+          'x-game-client-key': AppConstants.gameClientKey,
+        }),
+      );
+      final existingById = <String, Map<String, dynamic>>{
+        for (final item in _announcementMailbox)
+          if (item['id'] != null) item['id'].toString(): item,
+      };
+      final serverAnnouncements = (response.data ?? const <dynamic>[])
+          .whereType<Map>()
+          .map((item) => Map<String, dynamic>.from(item))
+          .toList();
+      final serverIds = <String>{};
+      final idsToMarkRead = <String>[];
+      for (final announcement in serverAnnouncements) {
+        final id = announcement['id']?.toString();
+        if (id == null || id.isEmpty) continue;
+        serverIds.add(id);
+        final prior = existingById[id];
+        final wasReadLocally = prior?['read'] == true ||
+            _seenAnnouncementIds.contains(id);
+        final readOnServer = announcement['read'] == true;
+        announcement['read'] = readOnServer || wasReadLocally;
+        if (!readOnServer && wasReadLocally) idsToMarkRead.add(id);
+      }
+
+      // Keep locally cached items the server no longer returns (for example,
+      // an admin deactivated a notice after this device received it).
+      final inactiveLocalItems = _announcementMailbox
+          .where((item) => !serverIds.contains(item['id']?.toString()))
+          .map((item) => Map<String, dynamic>.from(item));
+      _announcementMailbox
+        ..clear()
+        ..addAll(serverAnnouncements)
+        ..addAll(inactiveLocalItems);
+      _announcementMailbox.sort((left, right) =>
+          (DateTime.tryParse(right['createdAt']?.toString() ?? '') ??
+                  DateTime.fromMillisecondsSinceEpoch(0))
+              .compareTo(DateTime.tryParse(left['createdAt']?.toString() ?? '') ??
+                  DateTime.fromMillisecondsSinceEpoch(0)));
+      if (_announcementMailbox.length > 100) {
+        _announcementMailbox.removeRange(100, _announcementMailbox.length);
+      }
+      await _persistMailbox();
+      _notifyMailboxChanged();
+      if (idsToMarkRead.isNotEmpty) {
+        await _syncReadAnnouncements(playerId, idsToMarkRead);
+      }
+    } on DioException catch (error) {
+      debugPrint('[AdminMailbox] Sync failed: ' +
+          (error.response?.statusCode ?? error.message).toString());
+    } catch (error) {
+      debugPrint('[AdminMailbox] Sync failed: $error');
+    }
+  }
+
+  Future<void> _syncReadAnnouncements(
+    String playerId,
+    List<String> announcementIds,
+  ) async {
+    if (_disposed || AppConstants.gameClientKey.isEmpty ||
+        announcementIds.isEmpty) {
+      return;
+    }
+    try {
+      await _dio.post<void>(
+        'announcements/mailbox/read',
+        data: {
+          'playerId': playerId,
+          'announcementIds': announcementIds.take(100).toList(),
+        },
+        options: Options(headers: {
+          'x-game-client-key': AppConstants.gameClientKey,
+        }),
+      );
+    } on DioException catch (error) {
+      debugPrint('[AdminMailbox] Read receipt sync failed: ' +
+          (error.response?.statusCode ?? error.message).toString());
+    } catch (error) {
+      debugPrint('[AdminMailbox] Read receipt sync failed: $error');
+    }
+  }
+
   Future<void> _ensureSeenIdsLoaded() {
     return _seenIdsLoad ??= _storage.getSeenAdminAnnouncementIds().then((ids) {
       _seenAnnouncementIds.addAll(ids);
     });
+  }
+
+  Future<void> _ensureMailboxLoaded() {
+    return _mailboxLoad ??= _storage.getAdminAnnouncementMailbox().then((items) {
+      _announcementMailbox
+        ..clear()
+        ..addAll(items);
+    });
+  }
+
+  Future<bool> _cacheAnnouncement(
+    Map<String, dynamic> announcement,
+  ) async {
+    await _ensureSeenIdsLoaded();
+    await _ensureMailboxLoaded();
+    final id = announcement['id']?.toString();
+    if (id == null || id.isEmpty) return false;
+    final existing = _announcementMailbox.indexWhere(
+      (item) => item['id']?.toString() == id,
+    );
+    if (existing >= 0) return false;
+
+    _announcementMailbox.insert(0, {
+      ...announcement,
+      // Announcements shown by older app versions were already seen.
+      'read': _seenAnnouncementIds.contains(id),
+    });
+    if (_announcementMailbox.length > 100) {
+      _announcementMailbox.removeRange(100, _announcementMailbox.length);
+    }
+    await _persistMailbox();
+    _notifyMailboxChanged();
+    return true;
+  }
+
+  Future<void> _persistMailbox() {
+    final snapshot = _announcementMailbox
+        .map((announcement) => Map<String, dynamic>.from(announcement))
+        .toList(growable: false);
+    _mailboxWriteQueue = _mailboxWriteQueue
+        .catchError((_) {})
+        .then((_) => _storage.saveAdminAnnouncementMailbox(snapshot));
+    return _mailboxWriteQueue;
+  }
+
+  void _notifyMailboxChanged() {
+    if (!_events.isClosed) {
+      _events.add({
+        'type': 'ADMIN_MAILBOX_UPDATED',
+        'unreadCount': unreadAnnouncementCount,
+      });
+    }
   }
 
   Future<void> markAnnouncementShown(String id) async {
@@ -259,9 +445,10 @@ class AdminBroadcastService {
   }
 
   Future<void> _emitAnnouncement(Map<String, dynamic> announcement) async {
-    await _ensureSeenIdsLoaded();
     final id = announcement['id']?.toString();
-    if (id == null || id.isEmpty || !_seenAnnouncementIds.add(id)) return;
+    if (id == null || id.isEmpty) return;
+    final added = await _cacheAnnouncement(announcement);
+    if (!added || _seenAnnouncementIds.contains(id)) return;
     if (!_events.isClosed) {
       _events.add({'type': 'ADMIN_BROADCAST', 'announcement': announcement});
     }
@@ -283,7 +470,7 @@ class AdminBroadcastService {
     _reconnectTimer = Timer(Duration(seconds: seconds), () async {
       _reconnectTimer = null;
       if (_playerId != playerId || _disposed) return;
-      await _fetchLatest();
+      await _fetchPlayerMailbox(playerId);
       await _openSocket();
     });
   }

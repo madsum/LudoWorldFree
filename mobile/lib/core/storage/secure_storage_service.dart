@@ -70,6 +70,28 @@ class SecureStorageService {
     );
   }
 
+  Future<List<Map<String, dynamic>>> getAdminAnnouncementMailbox() async {
+    final value = await _storage.read(key: 'admin_announcement_mailbox');
+    if (value == null || value.isEmpty) return <Map<String, dynamic>>[];
+    try {
+      return (jsonDecode(value) as List<dynamic>)
+          .whereType<Map>()
+          .map((item) => Map<String, dynamic>.from(item))
+          .toList(growable: true);
+    } catch (_) {
+      return <Map<String, dynamic>>[];
+    }
+  }
+
+  Future<void> saveAdminAnnouncementMailbox(
+    List<Map<String, dynamic>> announcements,
+  ) async {
+    await _storage.write(
+      key: 'admin_announcement_mailbox',
+      value: jsonEncode(announcements),
+    );
+  }
+
   Future<void> saveAccessToken(String token) async {
     await _storage.write(key: AppConstants.keyAccessToken, value: token);
   }

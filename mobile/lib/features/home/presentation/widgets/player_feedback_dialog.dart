@@ -409,8 +409,15 @@ class _PlayerFeedbackSheetState extends State<_PlayerFeedbackSheet> {
   @override
   Widget build(BuildContext context) {
     final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
+    final navigationInset = MediaQuery.viewPaddingOf(context).bottom;
+    final bottomPadding = bottomInset > navigationInset
+        ? bottomInset
+        : navigationInset;
     return Padding(
-      padding: EdgeInsets.only(bottom: bottomInset),
+      // Bottom sheets don't automatically stay above Android's system
+      // navigation area. Keep the composer and send button inside the safe
+      // viewport, while still lifting the sheet above the keyboard when open.
+      padding: EdgeInsets.only(bottom: bottomPadding),
       child: DraggableScrollableSheet(
         expand: false,
         initialChildSize: 0.78,

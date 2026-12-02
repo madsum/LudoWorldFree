@@ -22,6 +22,12 @@ public class AdminSchemaInitializer implements ApplicationRunner {
                 + "expires_at TIMESTAMP WITH TIME ZONE NOT NULL, active BOOLEAN NOT NULL DEFAULT TRUE, "
                 + "received_count INTEGER NOT NULL DEFAULT 0, created_at TIMESTAMP WITH TIME ZONE NOT NULL, "
                 + "sent_at TIMESTAMP WITH TIME ZONE NOT NULL)");
+        jdbc.execute("CREATE TABLE IF NOT EXISTS ludo_admin_announcement_reads ("
+                + "announcement_id VARCHAR(64) NOT NULL, player_id VARCHAR(128) NOT NULL, "
+                + "read_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP, "
+                + "PRIMARY KEY (announcement_id, player_id), "
+                + "CONSTRAINT fk_ludo_admin_announcement_reads_announcement "
+                + "FOREIGN KEY (announcement_id) REFERENCES ludo_admin_announcements(id) ON DELETE CASCADE)");
         jdbc.execute("CREATE TABLE IF NOT EXISTS ludo_admin_feedback ("
                 + "id VARCHAR(64) PRIMARY KEY, player_id VARCHAR(128) NOT NULL, player_name VARCHAR(80) NOT NULL, "
                 + "platform VARCHAR(16) NOT NULL, app_version VARCHAR(40) NOT NULL, category VARCHAR(32) NOT NULL, "
@@ -48,6 +54,8 @@ public class AdminSchemaInitializer implements ApplicationRunner {
                 + "last_seen_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP");
         jdbc.execute("CREATE INDEX IF NOT EXISTS idx_ludo_admin_announcements_active_expiry "
                 + "ON ludo_admin_announcements (active, expires_at)");
+        jdbc.execute("CREATE INDEX IF NOT EXISTS idx_ludo_admin_announcement_reads_player "
+                + "ON ludo_admin_announcement_reads (player_id, read_at)");
         jdbc.execute("CREATE INDEX IF NOT EXISTS idx_ludo_admin_feedback_inbox "
                 + "ON ludo_admin_feedback (status, created_at)");
         jdbc.execute("CREATE INDEX IF NOT EXISTS idx_ludo_admin_feedback_player "

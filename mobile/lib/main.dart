@@ -143,6 +143,7 @@ class _LudoWorldFreeAppState extends ConsumerState<LudoWorldFreeApp>
 
   void _handleAdminBroadcastEvent(Map<String, dynamic> event) {
     if (!mounted) return;
+    if (event['type'] == 'ADMIN_MAILBOX_UPDATED') return;
     if (event['type'] == 'FEEDBACK_REPLY') {
       ref.read(gameAudioServiceProvider).playEffect('audio/new-msg.mp3');
     }

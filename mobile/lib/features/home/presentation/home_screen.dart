@@ -31,6 +31,7 @@ import 'widgets/lobby_bottom_nav.dart';
 import 'widgets/lobby_center_graphic.dart';
 import 'widgets/lobby_game_card.dart';
 import 'widgets/lobby_header_bar.dart';
+import 'widgets/admin_broadcast_mailbox.dart';
 import 'widgets/online_matchmaking_dialog.dart';
 import 'widgets/friend_room_flow_dialog.dart';
 import 'widgets/daily_bonus_dialog.dart';
@@ -86,6 +87,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   bool _buddyGameInviteDialogShowing = false;
   bool _claimingReferral = false;
   int _unreadFeedbackReplyCount = 0;
+  int _unreadAdminAnnouncementCount = 0;
   final Set<String> _seenFeedbackReplyEventIds = <String>{};
   final Set<String> _seenBuddyRequestIds = <String>{};
   final Set<String> _seenFriendMessageIds = <String>{};
@@ -101,6 +103,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     WidgetsBinding.instance.addObserver(this);
     _adminFeedbackReplySubscription =
         ref.read(adminBroadcastServiceProvider).events.listen((event) {
+      if (event['type'] == 'ADMIN_MAILBOX_UPDATED') {
+        final count = int.tryParse(event['unreadCount']?.toString() ?? '');
+        if (count != null &&
+            count != _unreadAdminAnnouncementCount &&
+            mounted) {
+          setState(() => _unreadAdminAnnouncementCount = count);
+        }
+        return;
+      }
       if (event['type'] == 'FEEDBACK_REPLY') {
         final feedbackId = event['feedbackId']?.toString();
         if (feedbackId != null &&
@@ -122,6 +133,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         }
       }
     });
+    unawaited(_refreshAdminAnnouncementCount());
     // Apply the opt-out-by-default reminder preference as soon as the lobby opens.
     ref.read(dailyRewardReminderServiceProvider);
     _waitForStartupUser();
@@ -743,6 +755,27 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       },
     );
     unawaited(_refreshFeedbackReplyCount(user.id));
+  }
+
+  Future<void> _refreshAdminAnnouncementCount() async {
+    final count = await ref
+        .read(adminBroadcastServiceProvider)
+        .loadUnreadAnnouncementCount();
+    if (mounted && count != _unreadAdminAnnouncementCount) {
+      setState(() => _unreadAdminAnnouncementCount = count);
+    }
+  }
+
+  Future<void> _openAdminAnnouncementMailbox() async {
+    await showAdminBroadcastMailbox(
+      context,
+      service: ref.read(adminBroadcastServiceProvider),
+      onUnreadCountChanged: (count) {
+        if (mounted && count != _unreadAdminAnnouncementCount) {
+          setState(() => _unreadAdminAnnouncementCount = count);
+        }
+      },
+    );
   }
 
   Future<void> _loadDailyBonusStatus(String userId) async {
@@ -1746,11 +1779,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                   onSettingsPressed: () {
                     _showSettingsDialog(context);
                   },
-                  onInboxPressed: () {
-                    _showComingSoonSnackBar('Mailbox Inbox');
-                  },
+                  onInboxPressed: _openAdminAnnouncementMailbox,
                   onFeedbackPressed: _openPlayerFeedback,
                   unreadFeedbackReplyCount: _unreadFeedbackReplyCount,
+                  unreadAnnouncementCount: _unreadAdminAnnouncementCount,
                   onShopPressed: () {
                     _showComingSoonSnackBar('Coin & Diamond Store');
                   },

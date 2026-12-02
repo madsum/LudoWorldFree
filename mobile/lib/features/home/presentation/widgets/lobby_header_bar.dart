@@ -26,6 +26,7 @@ class LobbyHeaderBar extends StatelessWidget {
   final VoidCallback onInboxPressed;
   final VoidCallback onFeedbackPressed;
   final int unreadFeedbackReplyCount;
+  final int unreadAnnouncementCount;
   final VoidCallback onShopPressed;
 
   const LobbyHeaderBar({
@@ -42,6 +43,7 @@ class LobbyHeaderBar extends StatelessWidget {
     required this.onInboxPressed,
     required this.onFeedbackPressed,
     this.unreadFeedbackReplyCount = 0,
+    this.unreadAnnouncementCount = 0,
     required this.onShopPressed,
   });
 
@@ -164,7 +166,7 @@ class LobbyHeaderBar extends StatelessWidget {
 
                 const SizedBox(width: 6),
 
-                // Mail Inbox Button with Badge "1"
+                // Mail inbox with unread announcement count.
                 Stack(
                   children: [
                     IconButton(
@@ -174,24 +176,43 @@ class LobbyHeaderBar extends StatelessWidget {
                           color: Color(0xFFFFD700), size: 22),
                       onPressed: onInboxPressed,
                     ),
-                    Positioned(
-                      right: -1,
-                      top: -2,
-                      child: Container(
-                        padding: const EdgeInsets.all(3),
-                        decoration: const BoxDecoration(
-                          color: AppColors.red,
-                          shape: BoxShape.circle,
-                        ),
-                        child: const Text(
-                          '1',
-                          style: TextStyle(
-                              fontSize: 8,
-                              fontWeight: FontWeight.bold,
-                              color: Colors.white),
+                    if (unreadAnnouncementCount > 0)
+                      Positioned(
+                        right: -7,
+                        top: -8,
+                        child: Container(
+                          constraints: const BoxConstraints(
+                              minWidth: 18, minHeight: 18),
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            gradient: const LinearGradient(
+                              colors: [Color(0xFF7BE8FF), Color(0xFF1678FF)],
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                            ),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: Colors.white, width: 1.2),
+                            boxShadow: const [
+                              BoxShadow(
+                                color: Color(0xAA1689FF),
+                                blurRadius: 8,
+                                spreadRadius: 1,
+                              ),
+                            ],
+                          ),
+                          child: Text(
+                            unreadAnnouncementCount > 9
+                                ? '9+'
+                                : '$unreadAnnouncementCount',
+                            style: GoogleFonts.poppins(
+                              color: Colors.white,
+                              fontSize: 9,
+                              fontWeight: FontWeight.w900,
+                            ),
+                          ),
                         ),
                       ),
-                    ),
                   ],
                 ),
               ],
