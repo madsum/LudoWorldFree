@@ -39,6 +39,7 @@ import 'widgets/incoming_voice_call_dialog.dart';
 import 'widgets/friend_chat_dialog.dart';
 import 'widgets/incoming_buddy_game_dialog.dart';
 import 'widgets/buddy_game_match.dart';
+import 'widgets/player_feedback_dialog.dart';
 import '../../game/presentation/services/voice_call_service.dart';
 
 class HomeScreen extends ConsumerStatefulWidget {
@@ -605,6 +606,19 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       backgroundColor: AppColors.bgNavy,
       foregroundColor: AppColors.gold,
       duration: const Duration(seconds: 2),
+    );
+  }
+
+  Future<void> _openPlayerFeedback() async {
+    final user = ref.read(authControllerProvider).user;
+    if (user == null) {
+      TopNotice.show(context, 'Please sign in before sending feedback.');
+      return;
+    }
+    await showPlayerFeedbackDialog(
+      context,
+      playerId: user.id,
+      playerName: user.name,
     );
   }
 
@@ -1610,6 +1624,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   onInboxPressed: () {
                     _showComingSoonSnackBar('Mailbox Inbox');
                   },
+                  onFeedbackPressed: _openPlayerFeedback,
                   onShopPressed: () {
                     _showComingSoonSnackBar('Coin & Diamond Store');
                   },

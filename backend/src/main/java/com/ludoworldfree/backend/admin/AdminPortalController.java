@@ -112,11 +112,6 @@ public class AdminPortalController {
                        profile.auth_provider AS auth_provider,
                        profile.preferred_game_type AS preferred_game_type,
                        profile.most_played_game_type AS most_played_game_type,
-                       COALESCE(profile.classic_play_count, 0) +
-                       COALESCE(profile.quick_play_count, 0) +
-                       COALESCE(profile.team_up_play_count, 0) +
-                       COALESCE(profile.computer_play_count, 0) +
-                       COALESCE(profile.pass_n_play_play_count, 0) AS games_played,
                        profile.created_at AS account_created_at,
                        MIN(presence.connected_at) AS connected_at,
                        MAX(presence.last_seen_at) AS last_seen_at,
@@ -128,9 +123,7 @@ public class AdminPortalController {
                 GROUP BY presence.player_id, profile.display_name, profile.avatar_url,
                          profile.country, profile.country_flag, profile.auth_provider,
                          profile.preferred_game_type, profile.most_played_game_type,
-                         profile.classic_play_count, profile.quick_play_count,
-                         profile.team_up_play_count, profile.computer_play_count,
-                         profile.pass_n_play_play_count, profile.created_at
+                         profile.created_at
                 ORDER BY MAX(presence.last_seen_at) DESC, display_name ASC
                 """, (rs, row) -> {
             Map<String, Object> player = new LinkedHashMap<>();
@@ -142,7 +135,6 @@ public class AdminPortalController {
             player.put("authProvider", rs.getString("auth_provider"));
             player.put("preferredGameType", rs.getString("preferred_game_type"));
             player.put("mostPlayedGameType", rs.getString("most_played_game_type"));
-            player.put("gamesPlayed", rs.getLong("games_played"));
             player.put("accountCreatedAt", timestampString(rs.getTimestamp("account_created_at")));
             player.put("connectedAt", timestampString(rs.getTimestamp("connected_at")));
             player.put("lastSeenAt", timestampString(rs.getTimestamp("last_seen_at")));

@@ -24,6 +24,7 @@ function App(){
   const [page,setPage]=useState('Overview');
   const [online,setOnline]=useState(0);
   const [onlinePlayers,setOnlinePlayers]=useState([]);
+  const [onlinePlayersError,setOnlinePlayersError]=useState('');
   const [selectedOnlinePlayer,setSelectedOnlinePlayer]=useState(null);
   const [announcements,setAnnouncements]=useState([]);
   const [feedback,setFeedback]=useState([]);
@@ -38,11 +39,25 @@ function App(){
   const request=async(path,options={})=>{
     const res=await fetch(API+path,{...options,headers:{'Content-Type':'application/json',...(token?{Authorization:`Bearer ${token}`} : {}),...(options.headers||{})}});
     const data=res.status===204?null:await res.json().catch(()=>null);
-    if(!res.ok)throw new Error(data?.error||`Request failed (${res.status})`);return data;
+    if(!res.ok)throw new Error(data?.message||data?.detail||data?.error||`Request failed (${res.status})`);return data;
   };
   const load=async()=>{
-    try {const [a,f,p]=await Promise.all([request('/admin/announcements'),request('/admin/feedback'),request('/admin/online-players')]);setOnlinePlayers(p);setOnline(p.length);setAnnouncements(a);setFeedback(f);setSelectedOnlinePlayer(current=>p.find(x=>x.playerId===current?.playerId)||null);}
-    catch(e){if(/401|Authentication/.test(e.message)){setToken('');localStorage.removeItem('lwf-admin-token');}else notify(e.message);}
+    const results=await Promise.allSettled([request('/admin/stats'),request('/admin/announcements'),request('/admin/feedback'),request('/admin/online-players')]);
+    const [stats,announcementRows,feedbackRows,playerRows]=results;
+    const failure=results.find(result=>result.status==='rejected');
+    if(failure&&/401|Authentication/.test(failure.reason?.message||'')){setToken('');localStorage.removeItem('lwf-admin-token');return;}
+    if(stats.status==='fulfilled')setOnline(Number(stats.value.onlinePlayers)||0);
+    if(announcementRows.status==='fulfilled')setAnnouncements(announcementRows.value);
+    if(feedbackRows.status==='fulfilled')setFeedback(feedbackRows.value);
+    if(playerRows.status==='fulfilled'){
+      setOnlinePlayers(playerRows.value);
+      setOnlinePlayersError('');
+      if(stats.status!=='fulfilled')setOnline(playerRows.value.length);
+      setSelectedOnlinePlayer(current=>playerRows.value.find(x=>x.playerId===current?.playerId)||null);
+    }else{
+      setOnlinePlayersError('Player details are temporarily unavailable. The live count is still shown above.');
+      if(stats.status!=='fulfilled')notify(playerRows.reason?.message||stats.reason?.message||'Could not load online players.');
+    }
   };
   useEffect(()=>{if(!token)return;load();const id=setInterval(()=>load(),12000);return()=>clearInterval(id)},[token,refresh]);
   const unread=feedback.filter(f=>f.status==='unread').length;
@@ -75,7 +90,7 @@ function App(){
       <header className="topbar"><div className="crumb"><span>Workspace</span><ChevronRight size={14}/><b>{page}</b></div><div className="top-actions"><div className="live-pill"><span className="live-dot"/><b>{online.toLocaleString()}</b> players online</div><div className="healthy-pill"><span className="live-dot"/> Operational</div><button className="top-icon" onClick={()=>setPage('Feedback')}><Bell size={17}/>{unread>0&&<i/>}</button><div className="top-divider"/><div className="avatar admin-avatar">{username.slice(0,1).toUpperCase()}</div><span className="admin-name">{username}</span><ChevronDown size={14}/></div></header>
       <div className="page-wrap">
         {page==='Overview'&&<Overview online={online} unread={unread} announcements={announcements} feedback={feedback} setPage={setPage} />}
-        {page==='Online Players'&&<OnlinePlayersPage players={onlinePlayers} selected={selectedOnlinePlayer} setSelected={setSelectedOnlinePlayer} refresh={()=>{setRefresh(x=>x+1)}} />}
+        {page==='Online Players'&&<OnlinePlayersPage players={onlinePlayers} onlineCount={online} loadError={onlinePlayersError} selected={selectedOnlinePlayer} setSelected={setSelectedOnlinePlayer} refresh={()=>{setRefresh(x=>x+1)}} />}
         {page==='Broadcasts'&&<BroadcastPage announcements={announcements} form={form} updateForm={updateForm} applyTemplate={applyTemplate} submit={sendBroadcast} busy={busy} deactivate={toggleAnnouncement} resend={resend} />}
         {page==='Feedback'&&<FeedbackPage feedback={feedbackFiltered} allCount={feedback.length} unreadCount={unread} filter={filter} setFilter={setFilter} search={search} setSearch={setSearch} selected={selected} setSelected={setSelected} update={updateFeedback} remove={async id=>{try{await request(`/admin/feedback/${id}`,{method:'DELETE'});setSelected(null);setRefresh(x=>x+1);notify('Feedback deleted')}catch(e){notify(e.message)}}}/>}
       </div>
@@ -104,15 +119,15 @@ function Overview({online,unread,announcements,feedback,setPage}){
    <div className="panel inbox-panel"><div className="panel-head"><div><h2>Feedback inbox</h2><p>Latest from your players</p></div><button className="text-link" onClick={()=>setPage('Feedback')}>Open inbox <ArrowUpRight size={14}/></button></div>{feedback.filter(f=>f.status==='unread').slice(0,3).length?feedback.filter(f=>f.status==='unread').slice(0,3).map(f=><div className="inbox-row" key={f.id}><div className={`avatar player-avatar ${f.platform==='iOS'?'ios-avatar':''}`}>{f.playerName.slice(0,1).toUpperCase()}</div><div className="inbox-copy"><div><b>{f.playerName}</b><span className={`platform-badge ${f.platform==='iOS'?'ios-badge':''}`}>{f.platform}</span></div><p>{f.message}</p><small>{f.category} · {fmtDate(f.createdAt)}</small></div><span className="unread-dot"/></div>):<EmptyState icon={<CheckCheck/>} text="You're all caught up."/>}</div></section>
  </>
 }
-function OnlinePlayersPage({players,selected,setSelected,refresh}){
+function OnlinePlayersPage({players,onlineCount,loadError,selected,setSelected,refresh}){
  return <>
-  <div className="page-heading"><div><div className="eyebrow">LIVE GAME PRESENCE <span className="eyebrow-line"/></div><h1>Online players <span className="title-count">{players.length}</span></h1><p className="subheading">Distinct players with a live game connection across all backend instances.</p></div><button className="secondary-button" onClick={refresh}><RefreshCw size={14}/> Refresh list</button></div>
+  <div className="page-heading"><div><div className="eyebrow">LIVE GAME PRESENCE <span className="eyebrow-line"/></div><h1>Online players <span className="title-count">{onlineCount}</span></h1><p className="subheading">Distinct players with a live game connection across all backend instances.</p></div><button className="secondary-button" onClick={refresh}><RefreshCw size={14}/> Refresh list</button></div>
   <div className={`online-players-layout ${selected?'has-selection':''}`}>
-   <section className="panel online-player-list"><div className="online-list-head"><div><h2>Connected players</h2><p>Presence refreshes every 12 seconds</p></div><span className="broadcast-count"><span className="live-dot"/>{players.length} online</span></div>
-    {players.length?players.map(player=><button key={player.playerId} className={`online-player-row ${selected?.playerId===player.playerId?'current':''}`} onClick={()=>setSelected(player)}><div className="online-avatar">{player.avatarUrl?<img src={player.avatarUrl} alt=""/>:<span>{(player.displayName||'P').slice(0,1).toUpperCase()}</span>}</div><div className="online-player-main"><div className="online-player-title"><b>{player.displayName||'Unknown player'}</b><span><i className="live-dot"/> Online</span></div><small>ID {player.playerId}</small><div className="online-player-sub">{[player.countryFlag,player.country].filter(Boolean).join(' ')||'Location not set'} · Last active {fmtMaybeDate(player.lastSeenAt)}</div></div><ChevronRight size={15}/></button>):<EmptyState icon={<Users/>} text="No active player connections right now."/>}
+   <section className="panel online-player-list"><div className="online-list-head"><div><h2>Connected players</h2><p>Presence refreshes every 12 seconds</p></div><span className="broadcast-count"><span className="live-dot"/>{onlineCount} online</span></div>
+    {loadError?<EmptyState icon={<AlertTriangle/>} text={loadError}/>:players.length?players.map(player=><button key={player.playerId} className={`online-player-row ${selected?.playerId===player.playerId?'current':''}`} onClick={()=>setSelected(player)}><div className="online-avatar">{player.avatarUrl?<img src={player.avatarUrl} alt=""/>:<span>{(player.displayName||'P').slice(0,1).toUpperCase()}</span>}</div><div className="online-player-main"><div className="online-player-title"><b>{player.displayName||'Unknown player'}</b><span><i className="live-dot"/> Online</span></div><small>ID {player.playerId}</small><div className="online-player-sub">{[player.countryFlag,player.country].filter(Boolean).join(' ')||'Location not set'} · Last active {fmtMaybeDate(player.lastSeenAt)}</div></div><ChevronRight size={15}/></button>):<EmptyState icon={<Users/>} text="No active player connections right now."/>}
    </section>
    {selected&&<aside className="panel online-player-detail"><div className="online-detail-head"><div><span className="detail-caption">PLAYER PROFILE</span><button onClick={()=>setSelected(null)} className="icon-button" aria-label="Close player details"><X size={16}/></button></div><div className="online-detail-profile"><div className="online-avatar large">{selected.avatarUrl?<img src={selected.avatarUrl} alt=""/>:<span>{(selected.displayName||'P').slice(0,1).toUpperCase()}</span>}</div><div><h2>{selected.displayName||'Unknown player'}</h2><span><i className="live-dot"/> Online now</span></div></div></div>
-    <div className="online-detail-body"><div className="online-id-block"><span>PLAYER ID</span><b>{selected.playerId}</b></div><div className="online-detail-grid"><div><span>COUNTRY</span><b>{[selected.countryFlag,selected.country].filter(Boolean).join(' ')||'Not set'}</b></div><div><span>SIGN IN</span><b>{selected.authProvider||'Not available'}</b></div><div><span>GAMES PLAYED</span><b>{Number(selected.gamesPlayed||0).toLocaleString()}</b></div><div><span>ACTIVE CONNECTIONS</span><b>{Number(selected.connectionCount||1).toLocaleString()}</b></div><div><span>PREFERRED MODE</span><b>{selected.preferredGameType||'Not set'}</b></div><div><span>MOST PLAYED MODE</span><b>{selected.mostPlayedGameType||'Not set'}</b></div><div><span>CONNECTED SINCE</span><b>{fmtMaybeDate(selected.connectedAt)}</b></div><div><span>LAST HEARTBEAT</span><b>{fmtMaybeDate(selected.lastSeenAt)}</b></div><div><span>ACCOUNT CREATED</span><b>{fmtMaybeDate(selected.accountCreatedAt)}</b></div></div></div>
+    <div className="online-detail-body"><div className="online-id-block"><span>PLAYER ID</span><b>{selected.playerId}</b></div><div className="online-detail-grid"><div><span>COUNTRY</span><b>{[selected.countryFlag,selected.country].filter(Boolean).join(' ')||'Not set'}</b></div><div><span>SIGN IN</span><b>{selected.authProvider||'Not available'}</b></div><div><span>ACTIVE CONNECTIONS</span><b>{Number(selected.connectionCount||1).toLocaleString()}</b></div><div><span>PREFERRED MODE</span><b>{selected.preferredGameType||'Not set'}</b></div><div><span>MOST PLAYED MODE</span><b>{selected.mostPlayedGameType||'Not set'}</b></div><div><span>CONNECTED SINCE</span><b>{fmtMaybeDate(selected.connectedAt)}</b></div><div><span>LAST HEARTBEAT</span><b>{fmtMaybeDate(selected.lastSeenAt)}</b></div><div><span>ACCOUNT CREATED</span><b>{fmtMaybeDate(selected.accountCreatedAt)}</b></div></div></div>
    </aside>}
   </div>
  </>

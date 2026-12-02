@@ -51,7 +51,9 @@ for member in "serviceAccount:${PROJECT_NUMBER}@cloudbuild.gserviceaccount.com" 
     --project="$PROJECT_ID" --quiet >/dev/null
 done
 
-JDBC_URL="jdbc:postgresql:///${DATABASE_NAME}?cloudSqlInstance=${SQL_INSTANCE}&socketFactory=com.google.cloud.sql.postgres.SocketFactory"
+# Cloud Run throttles background CPU. Lazy connector refresh avoids scheduled
+# metadata refreshes being paused while the instance is idle.
+JDBC_URL="jdbc:postgresql:///${DATABASE_NAME}?cloudSqlInstance=${SQL_INSTANCE}&socketFactory=com.google.cloud.sql.postgres.SocketFactory&cloudSqlRefreshStrategy=lazy"
 
 secret_value() {
   gcloud secrets versions access latest --secret="$1" --project="$PROJECT_ID" 2>/dev/null || true

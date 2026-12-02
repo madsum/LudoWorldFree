@@ -24,6 +24,7 @@ class LobbyHeaderBar extends StatelessWidget {
   final VoidCallback onProfilePressed;
   final VoidCallback onSettingsPressed;
   final VoidCallback onInboxPressed;
+  final VoidCallback onFeedbackPressed;
   final VoidCallback onShopPressed;
 
   const LobbyHeaderBar({
@@ -38,6 +39,7 @@ class LobbyHeaderBar extends StatelessWidget {
     required this.onProfilePressed,
     required this.onSettingsPressed,
     required this.onInboxPressed,
+    required this.onFeedbackPressed,
     required this.onShopPressed,
   });
 
@@ -192,6 +194,55 @@ class LobbyHeaderBar extends StatelessWidget {
                 ),
               ],
             ),
+
+            const SizedBox(width: 4),
+
+            // Prominent feedback shortcut, kept compact for narrow phones.
+            Builder(builder: (context) {
+              final compact = MediaQuery.sizeOf(context).width < 390;
+              return Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  onTap: onFeedbackPressed,
+                  borderRadius: BorderRadius.circular(9),
+                  child: Container(
+                    height: 30,
+                    padding: EdgeInsets.symmetric(
+                        horizontal: compact ? 6 : 9),
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        colors: [Color(0xFFFFE15A), Color(0xFFFFA52B)],
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                      ),
+                      borderRadius: BorderRadius.circular(9),
+                      border: Border.all(color: Colors.white, width: 1),
+                      boxShadow: const [
+                        BoxShadow(color: Colors.black45, blurRadius: 4),
+                      ],
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.chat_bubble_rounded,
+                            color: Color(0xFF17213C), size: 13),
+                        const SizedBox(width: 4),
+                        Text(
+                          'FEEDBACK',
+                          style: GoogleFonts.poppins(
+                            color: const Color(0xFF17213C),
+                            fontSize: compact ? 8 : 9,
+                            fontWeight: FontWeight.w900,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            }),
+
+            const SizedBox(width: 4),
 
             // Right Group: Diamond Counter, Coin Counter, Shop Button
             Flexible(
