@@ -101,6 +101,7 @@ class _OnlineMatchmakingDialogState
   String? _searchFailureMessage;
   String? _declinedAlternateMode;
   bool _isQueueRequestRunning = false;
+  bool _isLeavingMatchmaking = false;
   String? _queueNotice;
   int _queuePollCount = 0;
   int _consecutiveQueueConnectionFailures = 0;
@@ -218,7 +219,12 @@ class _OnlineMatchmakingDialogState
       _isQueueRequestRunning = false;
     }
 
-    if (!mounted || !_hasStartedSearch || _offerDialogShowing) return;
+    if (!mounted ||
+        !_hasStartedSearch ||
+        _isLeavingMatchmaking ||
+        _offerDialogShowing) {
+      return;
+    }
 
     // Recheck the persisted queue slot so players can join at different times.
     _pollingTimer = Timer.periodic(const Duration(seconds: 1), (timer) async {
@@ -296,7 +302,11 @@ class _OnlineMatchmakingDialogState
       _isQueueRequestRunning = false;
     }
 
-    if (!mounted || _isMatchFound || _offerDialogShowing || _searchFailed) {
+    if (!mounted ||
+        _isLeavingMatchmaking ||
+        _isMatchFound ||
+        _offerDialogShowing ||
+        _searchFailed) {
       return;
     }
     _finishWithoutMatch();
@@ -467,6 +477,7 @@ class _OnlineMatchmakingDialogState
       error.type == DioExceptionType.connectionTimeout;
 
   void _handleQueueRequestError(DioException error) {
+    if (_isLeavingMatchmaking || !mounted) return;
     final statusCode = error.response?.statusCode;
     if (_isConnectionFailure(error)) {
       _consecutiveQueueConnectionFailures++;
@@ -499,7 +510,7 @@ class _OnlineMatchmakingDialogState
   }
 
   void _handleQueueResponse(dynamic data) {
-    if (data is! Map) return;
+    if (_isLeavingMatchmaking || !mounted || data is! Map) return;
     if (data['matchFound'] == true) {
       _handleMatchFoundResponse(data);
       return;
@@ -542,7 +553,7 @@ class _OnlineMatchmakingDialogState
   }
 
   void _handleMatchFoundResponse(dynamic data) {
-    if (_isMatchFound) return;
+    if (_isLeavingMatchmaking || !mounted || _isMatchFound) return;
     final matchedPlayerCount = (data['playerCount'] as num?)?.toInt();
     if (matchedPlayerCount != widget.playerCount) {
       _failMatchedRoom(
@@ -593,7 +604,8 @@ class _OnlineMatchmakingDialogState
           playerId: localPlayerId,
           matchmakingSessionId: _roomSessionId ?? _matchmakingSessionId,
         );
-    if (!connected || !mounted) {
+    if (_isLeavingMatchmaking || !mounted) return;
+    if (!connected) {
       _failMatchedRoom(
           'Could not connect both players to the game room. No game was started.');
       return;
@@ -607,7 +619,7 @@ class _OnlineMatchmakingDialogState
       return;
     }
 
-    if (!mounted || _roomId == null) return;
+    if (_isLeavingMatchmaking || !mounted || _roomId == null) return;
     Navigator.of(context).pop();
     widget.onMatchFound(
       roomPlayers,
@@ -722,12 +734,19 @@ class _OnlineMatchmakingDialogState
   }
 
   void _cancelMatchmaking() async {
+    if (_isLeavingMatchmaking) return;
+    _isLeavingMatchmaking = true;
     _hasStartedSearch = false;
     _pollingTimer?.cancel();
     _countdownTimer?.cancel();
+    unawaited(ref.read(gameAudioServiceProvider).stopMusic());
+    await Future.wait([
+      ref.read(webSocketServiceProvider).leaveRoom(),
+      _cancelServerQueue(),
+    ]);
+    // Stop last so a pending queue response or waiting-music startup cannot
+    // leave the audio player running after the dialog closes.
     await ref.read(gameAudioServiceProvider).stopMusic();
-    await ref.read(webSocketServiceProvider).leaveRoom();
-    await _cancelServerQueue();
     if (mounted) Navigator.of(context).pop();
   }
 

@@ -6,6 +6,7 @@ FROM ubuntu:24.04 AS builder
 ARG FLUTTER_VERSION=3.47.5
 ARG API_BASE_URL=https://ludo-websocket-backend-7rhnb54xmq-ew.a.run.app/api/v1
 ARG WEBSOCKET_URL=wss://ludo-websocket-backend-7rhnb54xmq-ew.a.run.app/ws
+ARG GAME_CLIENT_KEY=
 
 ENV DEBIAN_FRONTEND=noninteractive
 ENV FLUTTER_HOME=/opt/flutter
@@ -47,7 +48,8 @@ RUN touch .env
 # Build Flutter web application
 RUN flutter build web --release \
     --dart-define=API_BASE_URL=${API_BASE_URL} \
-    --dart-define=WEBSOCKET_URL=${WEBSOCKET_URL}
+    --dart-define=WEBSOCKET_URL=${WEBSOCKET_URL} \
+    --dart-define=GAME_CLIENT_KEY=${GAME_CLIENT_KEY}
 
 
 # ==========================================

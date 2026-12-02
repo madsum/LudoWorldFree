@@ -7,6 +7,7 @@ import com.ludoworldfree.backend.service.MatchmakingService.RoomSnapshot;
 import com.ludoworldfree.backend.service.OnlineMatchChatService;
 import com.ludoworldfree.backend.model.OnlineMatchStateEvent;
 import com.ludoworldfree.backend.realtime.DatabaseRealtimeEventBus;
+import com.ludoworldfree.backend.admin.AdminOnlinePresenceService;
 import com.ludoworldfree.backend.util.PlayerIdResolver;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -42,16 +43,54 @@ public class GameRoomWebSocketHandler extends TextWebSocketHandler {
     private final MatchmakingService matchmakingService;
     private final OnlineMatchChatService onlineMatchChatService;
     private final DatabaseRealtimeEventBus realtimeEvents;
+    private final AdminOnlinePresenceService onlinePresence;
     private final Map<String, LocalRoom> localRooms = new ConcurrentHashMap<>();
+
+    public int connectedPlayerCount() {
+        return connectedPlayerIds().size();
+    }
+
+    public Set<String> connectedPlayerIds() {
+        Set<String> connected = ConcurrentHashMap.newKeySet();
+        for (LocalRoom room : localRooms.values()) {
+            room.sessions.keySet().forEach(playerId -> connected.add(playerId.toString()));
+        }
+        return Set.copyOf(connected);
+    }
+
+    public void broadcastAdminEvent(Map<String, Object> payload) {
+        Object targetValue = payload.get("playerId");
+        UUID targetId = targetValue == null ? null : parsePlayerId(String.valueOf(targetValue));
+        int delivered = 0;
+        for (LocalRoom room : localRooms.values()) {
+            synchronized (room) {
+                if (targetId == null) {
+                    broadcastLocal(room, payload);
+                    delivered += room.sessions.size();
+                } else {
+                    LocalConnection connection = room.sessions.get(targetId);
+                    if (connection != null) {
+                        send(connection.session, payload);
+                        delivered++;
+                    }
+                }
+            }
+        }
+        log.info("Admin event {} delivered to {} local match sockets{}",
+                payload.get("type"), delivered,
+                targetId == null ? "" : " for playerId=" + targetId);
+    }
 
     public GameRoomWebSocketHandler(ObjectMapper objectMapper,
                                     MatchmakingService matchmakingService,
                                     OnlineMatchChatService onlineMatchChatService,
-                                    DatabaseRealtimeEventBus realtimeEvents) {
+                                    DatabaseRealtimeEventBus realtimeEvents,
+                                    AdminOnlinePresenceService onlinePresence) {
         this.objectMapper = objectMapper;
         this.matchmakingService = matchmakingService;
         this.onlineMatchChatService = onlineMatchChatService;
         this.realtimeEvents = realtimeEvents;
+        this.onlinePresence = onlinePresence;
     }
 
     @Override
@@ -79,6 +118,7 @@ public class GameRoomWebSocketHandler extends TextWebSocketHandler {
 
         session.getAttributes().put(ROOM_ATTRIBUTE, roomId);
         session.getAttributes().put(PLAYER_ATTRIBUTE, playerId);
+        onlinePresence.connected(session.getId(), playerId.toString());
         LocalRoom localRoom = localRooms.computeIfAbsent(roomId, LocalRoom::new);
         synchronized (localRoom) {
             long lastRematchRevision = snapshot.rematchRevision();
@@ -684,6 +724,7 @@ public class GameRoomWebSocketHandler extends TextWebSocketHandler {
 
     @Override
     public void afterConnectionClosed(WebSocketSession session, CloseStatus status) {
+        onlinePresence.disconnected(session.getId());
         String roomId = (String) session.getAttributes().get(ROOM_ATTRIBUTE);
         UUID playerId = (UUID) session.getAttributes().get(PLAYER_ATTRIBUTE);
         if (roomId == null || playerId == null) return;

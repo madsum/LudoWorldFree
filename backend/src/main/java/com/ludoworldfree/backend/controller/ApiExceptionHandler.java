@@ -17,8 +17,10 @@ public class ApiExceptionHandler {
         HttpStatusCode status = exception.getStatusCode();
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("status", status.value());
-        body.put("message", exception.getReason() == null
-                ? "The request could not be completed." : exception.getReason());
+        String message = exception.getReason() == null
+                ? "The request could not be completed." : exception.getReason();
+        body.put("message", message);
+        body.put("error", message);
         return ResponseEntity.status(status).body(body);
     }
 }

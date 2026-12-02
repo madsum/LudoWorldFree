@@ -5,9 +5,9 @@ import java.util.List;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.SecretKeySpec;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.core.annotation.Order;
@@ -63,7 +63,8 @@ public class ChatJwtConfiguration {
 
     @Bean
     @Order(1)
-    SecurityFilterChain chatSecurityFilterChain(HttpSecurity http) throws Exception {
+    SecurityFilterChain chatSecurityFilterChain(HttpSecurity http,
+            @Qualifier("chatJwtDecoder") JwtDecoder chatJwtDecoder) throws Exception {
         return http
                 .securityMatcher("/api/v1/chat/**", "/ws/chat")
                 .csrf(AbstractHttpConfigurer::disable)
@@ -73,12 +74,12 @@ public class ChatJwtConfiguration {
                         .requestMatchers("/api/v1/chat/**", "/ws/chat").authenticated()
                         .anyRequest().permitAll())
                 .oauth2ResourceServer(resourceServer ->
-                        resourceServer.jwt(Customizer.withDefaults()))
+                        resourceServer.jwt(jwt -> jwt.decoder(chatJwtDecoder)))
                 .build();
     }
 
     @Bean
-    @Order(2)
+    @Order(3)
     SecurityFilterChain applicationSecurityFilterChain(HttpSecurity http) throws Exception {
         // Chat JWTs are a separate authentication domain. All existing non-chat APIs
         // retain their current public-access behavior without passing through the chat

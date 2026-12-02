@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import '../constants/app_constants.dart';
@@ -49,6 +51,23 @@ class SecureStorageService {
 
   Future<void> clearPendingReferralCode() async {
     await _storage.delete(key: 'pending_referral_code');
+  }
+
+  Future<List<String>> getSeenAdminAnnouncementIds() async {
+    final value = await _storage.read(key: 'seen_admin_announcement_ids');
+    if (value == null || value.isEmpty) return <String>[];
+    try {
+      return (jsonDecode(value) as List<dynamic>).whereType<String>().toList();
+    } catch (_) {
+      return <String>[];
+    }
+  }
+
+  Future<void> saveSeenAdminAnnouncementIds(List<String> ids) async {
+    await _storage.write(
+      key: 'seen_admin_announcement_ids',
+      value: jsonEncode(ids),
+    );
   }
 
   Future<void> saveAccessToken(String token) async {

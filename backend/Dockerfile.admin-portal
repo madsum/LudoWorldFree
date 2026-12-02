@@ -1,0 +1,20 @@
+FROM node:22-alpine AS admin-ui
+WORKDIR /admin
+COPY admin-portal/package.json admin-portal/package-lock.json ./
+RUN npm ci
+COPY admin-portal/ ./
+RUN npm run build
+
+FROM maven:3.9.16-eclipse-temurin-25-alpine AS backend-builder
+WORKDIR /app
+COPY backend/pom.xml ./pom.xml
+RUN mvn dependency:go-offline -B
+COPY backend/src ./src
+COPY --from=admin-ui /admin/dist ./src/main/resources/static/admin
+RUN mvn clean package -DskipTests -B
+
+FROM eclipse-temurin:25-jre-alpine
+WORKDIR /app
+COPY --from=backend-builder /app/target/*.jar app.jar
+EXPOSE 8080
+ENTRYPOINT ["java", "-jar", "app.jar"]

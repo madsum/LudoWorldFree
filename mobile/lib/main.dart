@@ -8,8 +8,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'core/ads/ad_mob_consent_service.dart';
 import 'core/constants/app_constants.dart';
+import 'core/network/admin_broadcast_service.dart';
 import 'core/storage/secure_storage_service.dart';
 import 'core/theme/app_theme.dart';
+import 'core/utils/top_notice.dart';
+import 'features/auth/presentation/controllers/auth_controller.dart';
 import 'routes/app_router.dart';
 
 void main() async {
@@ -46,22 +49,140 @@ class LudoWorldFreeApp extends ConsumerStatefulWidget {
   ConsumerState<LudoWorldFreeApp> createState() => _LudoWorldFreeAppState();
 }
 
-class _LudoWorldFreeAppState extends ConsumerState<LudoWorldFreeApp> {
+class _LudoWorldFreeAppState extends ConsumerState<LudoWorldFreeApp>
+    with WidgetsBindingObserver {
   late final AppLinks _appLinks;
+  late final AdminBroadcastService _adminBroadcastService;
+  ProviderSubscription<AuthState>? _authSubscription;
+  StreamSubscription<Map<String, dynamic>>? _adminBroadcastSubscription;
   StreamSubscription<Uri>? _linkSubscription;
   final Map<String, DateTime> _recentFriendLinks = <String, DateTime>{};
+  final List<Map<String, dynamic>> _pendingAdminEvents = [];
   final SecureStorageService _secureStorage = SecureStorageService();
   bool _receivedReferralLink = false;
+  bool _adminAnnouncementDialogShowing = false;
   static const MethodChannel _referralChannel =
       MethodChannel('nl.iprosoft.ludo/referral');
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _adminBroadcastService = ref.read(adminBroadcastServiceProvider);
+    _adminBroadcastSubscription =
+        _adminBroadcastService.events.listen(_handleAdminBroadcastEvent);
+    _authSubscription = ref.listenManual<AuthState>(
+      authControllerProvider,
+      _handleAdminAuthChanged,
+      fireImmediately: true,
+    );
+    unawaited(_adminBroadcastService.fetchActiveAnnouncements());
+    WidgetsBinding.instance.addPostFrameCallback((_) => _showNextAdminEvent());
     _appLinks = AppLinks();
     _linkSubscription = _appLinks.uriLinkStream.listen(_handleAppLink);
     unawaited(_openInitialLink());
     unawaited(_captureInstallReferral());
+  }
+
+  void _handleAdminAuthChanged(AuthState? previous, AuthState next) {
+    final playerId = next.user?.id;
+    if (playerId == null) {
+      unawaited(_adminBroadcastService.disconnect());
+      return;
+    }
+    unawaited(_adminBroadcastService.connect(playerId));
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      final playerId = ref.read(authControllerProvider).user?.id;
+      if (playerId == null) {
+        unawaited(_adminBroadcastService.fetchActiveAnnouncements());
+      } else {
+        unawaited(_adminBroadcastService.connect(playerId));
+      }
+    } else if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached) {
+      unawaited(_adminBroadcastService.disconnect());
+    }
+  }
+
+  void _handleAdminBroadcastEvent(Map<String, dynamic> event) {
+    if (!mounted) return;
+    _pendingAdminEvents.add(event);
+    _showNextAdminEvent();
+  }
+
+  void _showNextAdminEvent() {
+    if (!mounted ||
+        _pendingAdminEvents.isEmpty ||
+        _adminAnnouncementDialogShowing) {
+      return;
+    }
+    final context = appNavigatorKey.currentContext;
+    if (context == null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _showNextAdminEvent());
+      return;
+    }
+    final event = _pendingAdminEvents.removeAt(0);
+    if (event['type'] == 'FEEDBACK_REPLY') {
+      TopNotice.show(
+        context,
+        'Admin reply: ${event['message'] ?? 'You have a reply to your feedback.'}',
+      );
+      _adminAnnouncementDialogShowing = true;
+      Future<void>.delayed(const Duration(seconds: 4), () {
+        if (!mounted) return;
+        _adminAnnouncementDialogShowing = false;
+        _showNextAdminEvent();
+      });
+      return;
+    }
+    if (event['type'] != 'ADMIN_BROADCAST' || event['announcement'] is! Map) {
+      _showNextAdminEvent();
+      return;
+    }
+    final announcement =
+        Map<String, dynamic>.from(event['announcement'] as Map);
+    final title = announcement['title']?.toString() ?? 'Announcement';
+    final message = announcement['message']?.toString() ?? '';
+    final announcementId = announcement['id']?.toString();
+    if (announcementId != null) {
+      unawaited(_adminBroadcastService.markAnnouncementShown(announcementId));
+    }
+    if (announcement['displayType'] == 'marquee') {
+      TopNotice.show(
+        context,
+        '$title · $message',
+        duration: const Duration(seconds: 8),
+      );
+      _adminAnnouncementDialogShowing = true;
+      Future<void>.delayed(const Duration(seconds: 8), () {
+        if (!mounted) return;
+        _adminAnnouncementDialogShowing = false;
+        _showNextAdminEvent();
+      });
+      return;
+    }
+    _adminAnnouncementDialogShowing = true;
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: const Color(0xFF10264D),
+        title: Text(title, style: const TextStyle(color: Colors.white)),
+        content: Text(message, style: const TextStyle(color: Colors.white70)),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Got it'),
+          ),
+        ],
+      ),
+    ).whenComplete(() {
+      _adminAnnouncementDialogShowing = false;
+      _showNextAdminEvent();
+    });
   }
 
   Future<void> _captureInstallReferral() async {
@@ -116,6 +237,10 @@ class _LudoWorldFreeAppState extends ConsumerState<LudoWorldFreeApp> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _authSubscription?.close();
+    _adminBroadcastSubscription?.cancel();
+    unawaited(_adminBroadcastService.disconnect());
     _linkSubscription?.cancel();
     super.dispose();
   }

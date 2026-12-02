@@ -5,8 +5,11 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.ludoworldfree.backend.service.MatchmakingService;
+import com.ludoworldfree.backend.admin.AdminOnlinePresenceService;
 import com.ludoworldfree.backend.util.PlayerIdResolver;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -14,6 +17,7 @@ import java.util.concurrent.ConcurrentMap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
@@ -30,14 +34,20 @@ public class GameWebSocketHandler extends TextWebSocketHandler {
 
     private final ObjectMapper objectMapper;
     private final MatchmakingService matchmakingService;
+    private final AdminOnlinePresenceService onlinePresence;
+    private final String gameClientKey;
     private final ConcurrentMap<String, WebSocketSession> sessions = new ConcurrentHashMap<>();
     private final ConcurrentMap<String, String> roomBySessionId = new ConcurrentHashMap<>();
     private final ConcurrentMap<String, String> playerBySessionId = new ConcurrentHashMap<>();
     private final ConcurrentMap<String, Set<String>> sessionIdsByRoom = new ConcurrentHashMap<>();
 
-    public GameWebSocketHandler(ObjectMapper objectMapper, MatchmakingService matchmakingService) {
+    public GameWebSocketHandler(ObjectMapper objectMapper, MatchmakingService matchmakingService,
+                                @Value("${game.client-key:}") String gameClientKey,
+                                AdminOnlinePresenceService onlinePresence) {
         this.objectMapper = objectMapper;
         this.matchmakingService = matchmakingService;
+        this.gameClientKey = gameClientKey;
+        this.onlinePresence = onlinePresence;
     }
 
     @Override
@@ -48,6 +58,33 @@ public class GameWebSocketHandler extends TextWebSocketHandler {
                 .put("type", "connected")
                 .put("sessionId", session.getId());
         send(session.getId(), connected);
+    }
+
+    public int connectedPlayerCount() {
+        return (int) playerBySessionId.values().stream().distinct().count();
+    }
+
+    public Set<String> connectedPlayerIds() {
+        return Set.copyOf(playerBySessionId.values());
+    }
+
+    public void broadcastAdminEvent(JsonNode message) {
+        boolean targeted = "FEEDBACK_REPLY".equals(message.path("type").asText());
+        String playerId = message.path("playerId").asText("");
+        int delivered = 0;
+        for (String sessionId : sessions.keySet()) {
+            if (targeted && !playerId.equals(playerBySessionId.get(sessionId))) continue;
+            try {
+                send(sessionId, message);
+                delivered++;
+            } catch (IOException exception) {
+                log.debug("Could not send admin event to session {}", sessionId, exception);
+                removeSession(sessionId);
+            }
+        }
+        log.info("Admin event {} delivered to {} local /ws sessions{}",
+                message.path("type").asText(), delivered,
+                targeted ? " for playerId=" + playerId : "");
     }
 
     @Override
@@ -73,12 +110,31 @@ public class GameWebSocketHandler extends TextWebSocketHandler {
         String type = text(request, "type");
         switch (type) {
             case "ping" -> send(session.getId(), objectMapper.createObjectNode().put("type", "pong"));
+            case "identify" -> identify(session, request);
             case "join" -> joinRoom(session, request);
             case "leave" -> leaveRoom(session.getId());
             case "event" -> relayEvent(session.getId(), request);
             default -> sendError(session.getId(), "unsupported_type",
-                    "Supported message types are ping, join, leave, and event.");
+                    "Supported message types are ping, identify, join, leave, and event.");
         }
+    }
+
+    private void identify(WebSocketSession session, JsonNode request) throws IOException {
+        String playerId = text(request, "playerId");
+        String suppliedKey = text(request, "gameClientKey");
+        if (playerId == null || playerId.isBlank() || playerId.length() > 128
+                || suppliedKey == null || gameClientKey.isBlank()
+                || !MessageDigest.isEqual(gameClientKey.getBytes(StandardCharsets.UTF_8),
+                        suppliedKey.getBytes(StandardCharsets.UTF_8))) {
+            log.warn("Rejected /ws player identification for socket {}: invalid player identity or client key.",
+                    session.getId());
+            sendError(session.getId(), "identity_rejected", "A valid playerId and gameClientKey are required.");
+            return;
+        }
+        playerBySessionId.put(session.getId(), playerId);
+        onlinePresence.connected(session.getId(), playerId);
+        log.info("Game client identified on /ws: playerId={}, socketId={}", playerId, session.getId());
+        send(session.getId(), objectMapper.createObjectNode().put("type", "identified").put("playerId", playerId));
     }
 
     @Override
@@ -110,6 +166,7 @@ public class GameWebSocketHandler extends TextWebSocketHandler {
         sessionIdsByRoom.computeIfAbsent(roomId, ignored -> ConcurrentHashMap.newKeySet()).add(session.getId());
         roomBySessionId.put(session.getId(), roomId);
         playerBySessionId.put(session.getId(), playerId);
+        onlinePresence.connected(session.getId(), playerId);
 
         ObjectNode joined = objectMapper.createObjectNode()
                 .put("type", "joined")
@@ -147,10 +204,10 @@ public class GameWebSocketHandler extends TextWebSocketHandler {
 
     private void leaveRoom(String sessionId) throws IOException {
         String roomId = roomBySessionId.remove(sessionId);
-        String playerId = playerBySessionId.remove(sessionId);
         if (roomId == null) {
             return;
         }
+        String playerId = playerBySessionId.get(sessionId);
 
         Set<String> roomSessions = sessionIdsByRoom.get(roomId);
         if (roomSessions != null) {
@@ -213,6 +270,8 @@ public class GameWebSocketHandler extends TextWebSocketHandler {
         } catch (IOException exception) {
             log.debug("Could not notify room about disconnected session {}", sessionId, exception);
         }
+        playerBySessionId.remove(sessionId);
+        onlinePresence.disconnected(sessionId);
     }
 
     private String text(JsonNode node, String field) {

@@ -86,3 +86,13 @@ lib/
    ```bash
    flutter test
    ```
+
+### Build the EU Android APK
+
+From the repository root, run:
+
+```bash
+bash mobile/build-release-eu.sh
+```
+
+The script reads the backend URL from the ludo-websocket-backend Cloud Run service in europe-west1 and reads GAME_CLIENT_KEY from Secret Manager. It fetches Flutter dependencies, then builds the universal APK at mobile/build/app/outputs/flutter-apk/app-release.apk for direct installation or sharing. Override PROJECT_ID, REGION, BACKEND_SERVICE, or GAME_CLIENT_KEY_SECRET to use different values.

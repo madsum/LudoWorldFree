@@ -6,6 +6,8 @@ steps:
       - API_BASE_URL=${_API_BASE_URL}
       - --build-arg
       - WEBSOCKET_URL=${_WEBSOCKET_URL}
+      - --build-arg
+      - GAME_CLIENT_KEY=${_GAME_CLIENT_KEY}
       - -t
       - ${_IMAGE_URI}
       - .
