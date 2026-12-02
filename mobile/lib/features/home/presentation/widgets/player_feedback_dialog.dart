@@ -10,6 +10,7 @@ Future<void> showPlayerFeedbackDialog(
   required String playerId,
   required String playerName,
   required ValueChanged<String> onRepliesRead,
+  int unreadFeedbackReplyCount = 0,
 }) async {
   await showModalBottomSheet<void>(
     context: context,
@@ -23,6 +24,7 @@ Future<void> showPlayerFeedbackDialog(
       playerId: playerId,
       playerName: playerName,
       onRepliesRead: onRepliesRead,
+      unreadFeedbackReplyCount: unreadFeedbackReplyCount,
     ),
   );
 }
@@ -32,11 +34,13 @@ class _PlayerFeedbackSheet extends StatefulWidget {
     required this.playerId,
     required this.playerName,
     required this.onRepliesRead,
+    required this.unreadFeedbackReplyCount,
   });
 
   final String playerId;
   final String playerName;
   final ValueChanged<String> onRepliesRead;
+  final int unreadFeedbackReplyCount;
 
   @override
   State<_PlayerFeedbackSheet> createState() => _PlayerFeedbackSheetState();
@@ -60,7 +64,7 @@ class _PlayerFeedbackSheetState extends State<_PlayerFeedbackSheet> {
   bool _loadingThread = false;
   bool _threadRefreshInFlight = false;
   bool _sendingReply = false;
-  bool _showReplies = false;
+  late bool _showReplies;
   String? _selectedFeedbackId;
   String? _error;
   String? _success;
@@ -71,11 +75,18 @@ class _PlayerFeedbackSheetState extends State<_PlayerFeedbackSheet> {
   @override
   void initState() {
     super.initState();
+    _showReplies = widget.unreadFeedbackReplyCount > 0;
+    _loadingConversations = _showReplies;
     _dio = Dio(BaseOptions(
       baseUrl: AppConstants.defaultApiBaseUrl,
       connectTimeout: const Duration(seconds: 10),
       receiveTimeout: const Duration(seconds: 10),
     ));
+    if (_showReplies) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(_openReplies(openUnread: true));
+      });
+    }
   }
 
   @override
@@ -150,7 +161,10 @@ class _PlayerFeedbackSheetState extends State<_PlayerFeedbackSheet> {
     }
   }
 
-  Future<void> _loadConversations({String? preferredFeedbackId}) async {
+  Future<void> _loadConversations({
+    String? preferredFeedbackId,
+    bool openUnread = false,
+  }) async {
     if (AppConstants.gameClientKey.isEmpty) {
       if (mounted) setState(() => _loadingConversations = false);
       return;
@@ -179,7 +193,19 @@ class _PlayerFeedbackSheetState extends State<_PlayerFeedbackSheet> {
         return;
       }
       final wantedId = preferredFeedbackId ?? _selectedFeedbackId;
-      if (wantedId == null) {
+      Map<String, dynamic>? selected;
+      if (wantedId != null) {
+        selected = tickets.cast<Map<String, dynamic>?>().firstWhere(
+              (ticket) => ticket?['feedbackId']?.toString() == wantedId,
+              orElse: () => null,
+            );
+      } else if (openUnread) {
+        selected = tickets.cast<Map<String, dynamic>?>().firstWhere(
+              (ticket) => ticket?['hasUnreadReply'] == true,
+              orElse: () => null,
+            );
+      }
+      if (selected == null) {
         _threadPollTimer?.cancel();
         setState(() {
           _selectedFeedbackId = null;
@@ -187,10 +213,6 @@ class _PlayerFeedbackSheetState extends State<_PlayerFeedbackSheet> {
         });
         return;
       }
-      final selected = tickets.firstWhere(
-        (ticket) => ticket['feedbackId']?.toString() == wantedId,
-        orElse: () => tickets.first,
-      );
       await _selectConversation(selected);
     } on DioException catch (error) {
       if (mounted && error.response?.statusCode != 404) {
@@ -201,13 +223,13 @@ class _PlayerFeedbackSheetState extends State<_PlayerFeedbackSheet> {
     }
   }
 
-  Future<void> _openReplies() async {
+  Future<void> _openReplies({bool openUnread = false}) async {
     setState(() {
       _showReplies = true;
       _error = null;
       _loadingConversations = true;
     });
-    await _loadConversations();
+    await _loadConversations(openUnread: openUnread);
   }
 
   Future<void> _selectConversation(Map<String, dynamic> ticket) async {

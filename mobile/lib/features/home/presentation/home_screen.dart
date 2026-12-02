@@ -79,6 +79,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   bool _buddyRequestPollInFlight = false;
   bool _friendInboxPollInFlight = false;
   bool _feedbackReplyPollInFlight = false;
+  int _feedbackReplyReadRevision = 0;
   bool _buddyGameInvitePollInFlight = false;
   bool _buddyRequestDialogShowing = false;
   bool _friendChatDialogShowing = false;
@@ -184,6 +185,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       _friendInboxPollTimer?.cancel();
       _feedbackReplyPollTimer?.cancel();
       _buddyGameInvitePollTimer?.cancel();
+      _feedbackReplyReadRevision++;
       _buddyRequestPollPlayerId = null;
       _friendInboxPlayerId = null;
       _feedbackReplyPlayerId = null;
@@ -236,11 +238,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       return;
     }
     _feedbackReplyPollInFlight = true;
+    final readRevision = _feedbackReplyReadRevision;
     try {
       final replies = await ref
           .read(adminBroadcastServiceProvider)
           .fetchFeedbackReplies(playerId);
-      if (replies == null || !mounted) return;
+      if (replies == null ||
+          !mounted ||
+          readRevision != _feedbackReplyReadRevision ||
+          ref.read(authControllerProvider).user?.id != playerId) return;
       final unread = replies.where((reply) => reply['isUnread'] == true);
       final unreadReplies = unread.toList(growable: false);
       final unreadCount = unreadReplies.length;
@@ -258,6 +264,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       }
     } finally {
       _feedbackReplyPollInFlight = false;
+      if (mounted &&
+          readRevision != _feedbackReplyReadRevision &&
+          ref.read(authControllerProvider).user?.id == playerId) {
+        unawaited(Future<void>.delayed(
+          const Duration(milliseconds: 100),
+          () => _refreshFeedbackReplyCount(playerId),
+        ));
+      }
     }
   }
 
@@ -714,10 +728,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       context,
       playerId: user.id,
       playerName: user.name,
+      unreadFeedbackReplyCount: _unreadFeedbackReplyCount,
       onRepliesRead: (feedbackId) {
+        _feedbackReplyReadRevision++;
+        _seenFeedbackReplyEventIds.remove(feedbackId);
         if (mounted) {
           setState(() {
-            _seenFeedbackReplyEventIds.remove(feedbackId);
+            _unreadFeedbackReplyCount = _unreadFeedbackReplyCount > 0
+                ? _unreadFeedbackReplyCount - 1
+                : 0;
           });
           unawaited(_refreshFeedbackReplyCount(user.id));
         }
