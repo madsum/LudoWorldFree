@@ -9,7 +9,7 @@ Future<void> showPlayerFeedbackDialog(
   BuildContext context, {
   required String playerId,
   required String playerName,
-  required VoidCallback onRepliesRead,
+  required ValueChanged<String> onRepliesRead,
 }) async {
   await showModalBottomSheet<void>(
     context: context,
@@ -36,11 +36,10 @@ class _PlayerFeedbackSheet extends StatefulWidget {
 
   final String playerId;
   final String playerName;
-  final VoidCallback onRepliesRead;
+  final ValueChanged<String> onRepliesRead;
 
   @override
-  State<_PlayerFeedbackSheet> createState() =>
-      _PlayerFeedbackSheetState();
+  State<_PlayerFeedbackSheet> createState() => _PlayerFeedbackSheetState();
 }
 
 class _PlayerFeedbackSheetState extends State<_PlayerFeedbackSheet> {
@@ -91,7 +90,8 @@ class _PlayerFeedbackSheetState extends State<_PlayerFeedbackSheet> {
   Future<void> _submit() async {
     if (_sending || !_formKey.currentState!.validate()) return;
     if (AppConstants.gameClientKey.isEmpty) {
-      setState(() => _error = 'Feedback is not configured for this game build.');
+      setState(
+          () => _error = 'Feedback is not configured for this game build.');
       return;
     }
 
@@ -101,9 +101,8 @@ class _PlayerFeedbackSheetState extends State<_PlayerFeedbackSheet> {
       _success = null;
     });
     try {
-      final platform = defaultTargetPlatform == TargetPlatform.iOS
-          ? 'iOS'
-          : 'Android';
+      final platform =
+          defaultTargetPlatform == TargetPlatform.iOS ? 'iOS' : 'Android';
       final response = await _dio.post<Map<String, dynamic>>(
         '/feedback',
         data: {
@@ -238,18 +237,23 @@ class _PlayerFeedbackSheetState extends State<_PlayerFeedbackSheet> {
       if (ticket['hasUnreadReply'] == true) {
         await _dio.post<void>(
           '/feedback/replies/read',
-          data: {'playerId': widget.playerId, 'feedbackIds': [feedbackId]},
+          data: {
+            'playerId': widget.playerId,
+            'feedbackIds': [feedbackId]
+          },
           options: Options(headers: {
             'x-game-client-key': AppConstants.gameClientKey,
           }),
         );
         if (!mounted) return;
         setState(() {
-          _tickets = _tickets.map((item) => item['feedbackId'] == feedbackId
-              ? {...item, 'hasUnreadReply': false}
-              : item).toList(growable: false);
+          _tickets = _tickets
+              .map((item) => item['feedbackId'] == feedbackId
+                  ? {...item, 'hasUnreadReply': false}
+                  : item)
+              .toList(growable: false);
         });
-        widget.onRepliesRead();
+        widget.onRepliesRead(feedbackId);
       }
       _threadPollTimer = Timer.periodic(const Duration(seconds: 6), (_) {
         unawaited(_refreshSelectedThread(feedbackId));
@@ -266,7 +270,9 @@ class _PlayerFeedbackSheetState extends State<_PlayerFeedbackSheet> {
   }
 
   Future<void> _refreshSelectedThread(String feedbackId) async {
-    if (!mounted || _selectedFeedbackId != feedbackId || _loadingThread ||
+    if (!mounted ||
+        _selectedFeedbackId != feedbackId ||
+        _loadingThread ||
         _threadRefreshInFlight) return;
     _threadRefreshInFlight = true;
     try {
@@ -290,19 +296,23 @@ class _PlayerFeedbackSheetState extends State<_PlayerFeedbackSheet> {
         if (gotAdminMessage) {
           await _dio.post<void>(
             '/feedback/replies/read',
-            data: {'playerId': widget.playerId, 'feedbackIds': [feedbackId]},
+            data: {
+              'playerId': widget.playerId,
+              'feedbackIds': [feedbackId]
+            },
             options: Options(headers: {
               'x-game-client-key': AppConstants.gameClientKey,
             }),
           );
           if (!mounted) return;
           setState(() {
-            _tickets = _tickets.map((ticket) =>
-                ticket['feedbackId'] == feedbackId
+            _tickets = _tickets
+                .map((ticket) => ticket['feedbackId'] == feedbackId
                     ? {...ticket, 'hasUnreadReply': false}
-                    : ticket).toList(growable: false);
+                    : ticket)
+                .toList(growable: false);
           });
-          widget.onRepliesRead();
+          widget.onRepliesRead(feedbackId);
         }
       }
     } on DioException catch (error) {
@@ -326,7 +336,7 @@ class _PlayerFeedbackSheetState extends State<_PlayerFeedbackSheet> {
       _error = null;
     });
     try {
-      await _dio.post<void>(
+      final response = await _dio.post<Map<String, dynamic>>(
         '/feedback/$feedbackId/messages',
         data: {'playerId': widget.playerId, 'message': message},
         options: Options(headers: {
@@ -335,13 +345,21 @@ class _PlayerFeedbackSheetState extends State<_PlayerFeedbackSheet> {
       );
       if (!mounted) return;
       _replyController.clear();
+      if (response.data != null) {
+        setState(() => _thread = [..._thread, response.data!]);
+      }
       await _refreshSelectedThread(feedbackId);
       if (mounted) {
         setState(() {
-          _tickets = _tickets.map((ticket) =>
-              ticket['feedbackId'] == feedbackId
-                  ? {...ticket, 'status': 'unread', 'updatedAt': DateTime.now().toUtc().toIso8601String()}
-                  : ticket).toList(growable: false);
+          _tickets = _tickets
+              .map((ticket) => ticket['feedbackId'] == feedbackId
+                  ? {
+                      ...ticket,
+                      'status': 'unread',
+                      'updatedAt': DateTime.now().toUtc().toIso8601String()
+                    }
+                  : ticket)
+              .toList(growable: false);
         });
       }
     } on DioException catch (error) {
@@ -418,7 +436,8 @@ class _PlayerFeedbackSheetState extends State<_PlayerFeedbackSheet> {
                   ),
                   IconButton(
                     onPressed: () => Navigator.of(context).pop(),
-                    icon: const Icon(Icons.close_rounded, color: Colors.white70),
+                    icon:
+                        const Icon(Icons.close_rounded, color: Colors.white70),
                   ),
                 ],
               ),
@@ -452,12 +471,14 @@ class _PlayerFeedbackSheetState extends State<_PlayerFeedbackSheet> {
         onPressed: onTap,
         style: OutlinedButton.styleFrom(
           foregroundColor: selected ? const Color(0xFFFFD35A) : Colors.white70,
-          backgroundColor: selected ? const Color(0xFF26334F) : Colors.transparent,
+          backgroundColor:
+              selected ? const Color(0xFF26334F) : Colors.transparent,
           side: BorderSide(
             color: selected ? const Color(0xFFFFC928) : Colors.white24,
           ),
           padding: const EdgeInsets.symmetric(vertical: 10),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
         ),
         child: Text(title, style: const TextStyle(fontWeight: FontWeight.w700)),
       ),
@@ -501,13 +522,16 @@ class _PlayerFeedbackSheetState extends State<_PlayerFeedbackSheet> {
             textCapitalization: TextCapitalization.sentences,
             style: const TextStyle(color: Colors.white, fontSize: 13),
             decoration: _inputDecoration(
-              hintText: 'Describe a bug, suggest a feature, or ask us a question…',
+              hintText:
+                  'Describe a bug, suggest a feature, or ask us a question…',
               alignLabelWithHint: true,
             ),
             validator: (value) {
               final message = value?.trim() ?? '';
-              if (message.length < 3) return 'Please enter at least 3 characters.';
-              if (message.length > 2000) return 'Keep your message under 2,000 characters.';
+              if (message.length < 3)
+                return 'Please enter at least 3 characters.';
+              if (message.length > 2000)
+                return 'Keep your message under 2,000 characters.';
               return null;
             },
           ),
@@ -604,9 +628,8 @@ class _PlayerFeedbackSheetState extends State<_PlayerFeedbackSheet> {
                   final item = _thread[index];
                   final isPlayer = item['sender'] == 'PLAYER';
                   return Align(
-                    alignment: isPlayer
-                        ? Alignment.centerRight
-                        : Alignment.centerLeft,
+                    alignment:
+                        isPlayer ? Alignment.centerRight : Alignment.centerLeft,
                     child: Container(
                       constraints: BoxConstraints(
                         maxWidth: MediaQuery.sizeOf(context).width * 0.76,
@@ -674,6 +697,7 @@ class _PlayerFeedbackSheetState extends State<_PlayerFeedbackSheet> {
                 },
               ),
             ),
+          if (_error != null) _statusMessage(_error!, isError: true),
           Padding(
             padding: const EdgeInsets.fromLTRB(14, 8, 14, 12),
             child: Row(
@@ -807,8 +831,7 @@ class _PlayerFeedbackSheetState extends State<_PlayerFeedbackSheet> {
                   ),
                 ),
                 const SizedBox(width: 5),
-                const Icon(Icons.chevron_right_rounded,
-                    color: Colors.white54),
+                const Icon(Icons.chevron_right_rounded, color: Colors.white54),
               ],
             ),
           ),
@@ -828,7 +851,8 @@ class _PlayerFeedbackSheetState extends State<_PlayerFeedbackSheet> {
         filled: true,
         fillColor: const Color(0xFF08152F),
         counterStyle: TextStyle(color: Colors.white.withValues(alpha: 0.55)),
-        contentPadding: const EdgeInsets.symmetric(horizontal: 13, vertical: 12),
+        contentPadding:
+            const EdgeInsets.symmetric(horizontal: 13, vertical: 12),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(11),
           borderSide: const BorderSide(color: Colors.white24),

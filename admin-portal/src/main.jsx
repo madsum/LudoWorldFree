@@ -35,6 +35,7 @@ function App(){
   const [search,setSearch]=useState('');
   const [busy,setBusy]=useState(false);
   const [form,setForm]=useState({category:'Maintenance Break',title:templates['Maintenance Break'].title,message:templates['Maintenance Break'].message,displayType:'popup',ttlSeconds:604800});
+  const previousFeedbackRef=useRef(null);
   const notify=msg=>{setToast(msg);setTimeout(()=>setToast(''),3200)};
   const request=async(path,options={})=>{
     const res=await fetch(API+path,{...options,headers:{'Content-Type':'application/json',...(token?{Authorization:`Bearer ${token}`} : {}),...(options.headers||{})}});
@@ -48,7 +49,15 @@ function App(){
     if(failure&&/401|Authentication/.test(failure.reason?.message||'')){setToken('');localStorage.removeItem('lwf-admin-token');return;}
     if(stats.status==='fulfilled')setOnline(Number(stats.value.onlinePlayers)||0);
     if(announcementRows.status==='fulfilled')setAnnouncements(announcementRows.value);
-    if(feedbackRows.status==='fulfilled')setFeedback(feedbackRows.value);
+    if(feedbackRows.status==='fulfilled'){
+      const rows=feedbackRows.value;
+      const previous=previousFeedbackRef.current;
+      if(previous&&rows.some(row=>row.status==='unread'&&(!previous.has(row.id)||previous.get(row.id)!==row.updatedAt))){
+        const sound=new Audio('/admin/audio/new-msg.mp3');sound.volume=0.65;sound.play().catch(()=>{});
+      }
+      previousFeedbackRef.current=new Map(rows.map(row=>[row.id,row.updatedAt]));
+      setFeedback(rows);
+    }
     if(playerRows.status==='fulfilled'){
       setOnlinePlayers(playerRows.value);
       setOnlinePlayersError('');
@@ -63,7 +72,7 @@ function App(){
   const unread=feedback.filter(f=>f.status==='unread').length;
   const activeCount=announcements.filter(a=>a.active&&Date.parse(a.expiresAt)>Date.now()).length;
   const login=async(e)=>{e.preventDefault();setBusy(true);try{const d=await fetch(API+'/admin/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:e.currentTarget.username.value,password:e.currentTarget.password.value})}).then(async r=>{const x=await r.json();if(!r.ok)throw Error(x.error);return x});setToken(d.token);setUsername(d.username);localStorage.setItem('lwf-admin-token',d.token);localStorage.setItem('lwf-admin-user',d.username)}catch(err){notify(err.message)}finally{setBusy(false)}};
-  const logout=()=>{localStorage.removeItem('lwf-admin-token');localStorage.removeItem('lwf-admin-user');setToken('');setUsername('')};
+  const logout=()=>{previousFeedbackRef.current=null;localStorage.removeItem('lwf-admin-token');localStorage.removeItem('lwf-admin-user');setToken('');setUsername('')};
   const sendBroadcast=async(e)=>{e.preventDefault();setBusy(true);try{const row=await request('/admin/announcements',{method:'POST',body:JSON.stringify(form)});notify(`Broadcast sent to ${row.receivedCount} online players`);setRefresh(x=>x+1);setPage('Broadcasts')}catch(err){notify(err.message)}finally{setBusy(false)}};
   const updateForm=(key,value)=>setForm(f=>({...f,[key]:value}));
   const applyTemplate=category=>{const t=templates[category];if(t)setForm(f=>({...f,category,...t}));else setForm(f=>({...f,category}))};
@@ -163,25 +172,15 @@ function FeedbackDetail({item,close,update,loadMessages,remove}){
  const [messages,setMessages]=useState([]);
  const [loadingMessages,setLoadingMessages]=useState(true);
  const [saving,setSaving]=useState(false);
- const knownMessageIds=useRef(null);
  useEffect(()=>setNote(item.adminNote||''),[item.id,item.adminNote]);
  useEffect(()=>{
   let active=true;
   setLoadingMessages(true);
   setMessages([]);
-  knownMessageIds.current=null;
   const refresh=async()=>{
    try{
     const rows=await loadMessages(item.id);
     if(!active)return;
-    const ids=new Set(rows.map(message=>message.id));
-    const previous=knownMessageIds.current;
-    if(previous&&rows.some(message=>message.sender==='PLAYER'&&!previous.has(message.id))){
-     const sound=new Audio('/audio/new-msg.mp3');
-     sound.volume=0.65;
-     sound.play().catch(()=>{});
-    }
-    knownMessageIds.current=ids;
     setMessages(rows);
     setLoadingMessages(false);
    }catch(error){if(active)setLoadingMessages(false)}

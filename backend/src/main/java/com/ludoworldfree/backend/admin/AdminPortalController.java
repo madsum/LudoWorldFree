@@ -336,8 +336,8 @@ public class AdminPortalController {
     @GetMapping("/feedback/mine")
     public List<Map<String, Object>> playerFeedbackTickets(
             @RequestHeader(value = "x-game-client-key", required = false) String key,
-            @RequestParam String playerId) {
-        requireGameClientKey(key);
+            @RequestParam String playerId, HttpServletRequest request) {
+        requireGameClient(key, request, "feedback-mine");
         validatePlayerId(playerId);
         return jdbc.query("SELECT id,category,message,status,created_at,updated_at,reply,reply_read_at "
                         + "FROM ludo_admin_feedback WHERE player_id=? ORDER BY updated_at DESC LIMIT 100",

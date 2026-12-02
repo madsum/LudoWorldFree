@@ -7,6 +7,7 @@ import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'core/ads/ad_mob_consent_service.dart';
+import 'core/audio/game_audio_service.dart';
 import 'core/constants/app_constants.dart';
 import 'core/network/admin_broadcast_service.dart';
 import 'core/storage/secure_storage_service.dart';
@@ -142,6 +143,9 @@ class _LudoWorldFreeAppState extends ConsumerState<LudoWorldFreeApp>
 
   void _handleAdminBroadcastEvent(Map<String, dynamic> event) {
     if (!mounted) return;
+    if (event['type'] == 'FEEDBACK_REPLY') {
+      ref.read(gameAudioServiceProvider).playEffect('audio/new-msg.mp3');
+    }
     _pendingAdminEvents.add(event);
     _showNextAdminEvent();
   }
@@ -154,7 +158,8 @@ class _LudoWorldFreeAppState extends ConsumerState<LudoWorldFreeApp>
     }
     final context = appNavigatorKey.currentContext;
     if (context == null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _showNextAdminEvent());
+      WidgetsBinding.instance
+          .addPostFrameCallback((_) => _showNextAdminEvent());
       return;
     }
     final event = _pendingAdminEvents.removeAt(0);
@@ -183,9 +188,11 @@ class _LudoWorldFreeAppState extends ConsumerState<LudoWorldFreeApp>
     if (announcement['displayType'] == 'marquee') {
       final overlay = appNavigatorKey.currentState?.overlay;
       if (overlay == null) {
-        debugPrint('[AdminBroadcast] Waiting for app overlay before showing marquee.');
+        debugPrint(
+            '[AdminBroadcast] Waiting for app overlay before showing marquee.');
         _pendingAdminEvents.insert(0, event);
-        WidgetsBinding.instance.addPostFrameCallback((_) => _showNextAdminEvent());
+        WidgetsBinding.instance
+            .addPostFrameCallback((_) => _showNextAdminEvent());
         return;
       }
       _marqueeTimer?.cancel();
@@ -202,7 +209,8 @@ class _LudoWorldFreeAppState extends ConsumerState<LudoWorldFreeApp>
               color: Colors.transparent,
               child: Container(
                 margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
                 decoration: BoxDecoration(
                   color: const Color(0xFFFFC928),
                   borderRadius: BorderRadius.circular(14),
@@ -217,7 +225,8 @@ class _LudoWorldFreeAppState extends ConsumerState<LudoWorldFreeApp>
                 ),
                 child: Row(
                   children: [
-                    const Icon(Icons.campaign_rounded, color: Color(0xFF17213C)),
+                    const Icon(Icons.campaign_rounded,
+                        color: Color(0xFF17213C)),
                     const SizedBox(width: 10),
                     Expanded(
                       child: Column(

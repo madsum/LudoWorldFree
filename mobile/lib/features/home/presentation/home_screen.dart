@@ -98,13 +98,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _adminFeedbackReplySubscription = ref
-        .read(adminBroadcastServiceProvider)
-        .events
-        .listen((event) {
+    _adminFeedbackReplySubscription =
+        ref.read(adminBroadcastServiceProvider).events.listen((event) {
       if (event['type'] == 'FEEDBACK_REPLY') {
         final feedbackId = event['feedbackId']?.toString();
-        if (feedbackId != null && feedbackId.isNotEmpty &&
+        if (feedbackId != null &&
+            feedbackId.isNotEmpty &&
             _seenFeedbackReplyEventIds.add(feedbackId)) {
           if (_seenFeedbackReplyEventIds.length > 500) {
             _seenFeedbackReplyEventIds.clear();
@@ -114,7 +113,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
             setState(() {
               _unreadFeedbackReplyCount++;
             });
-            ref.read(gameAudioServiceProvider).playEffect('audio/new-msg.mp3');
           }
         }
         final playerId = ref.read(authControllerProvider).user?.id;
@@ -243,7 +241,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
           .read(adminBroadcastServiceProvider)
           .fetchFeedbackReplies(playerId);
       if (replies == null || !mounted) return;
-      final unreadCount = replies.where((reply) => reply['isUnread'] == true).length;
+      final unread = replies.where((reply) => reply['isUnread'] == true);
+      final unreadReplies = unread.toList(growable: false);
+      final unreadCount = unreadReplies.length;
+      _seenFeedbackReplyEventIds
+        ..clear()
+        ..addAll(unreadReplies
+            .map((reply) => reply['feedbackId']?.toString())
+            .whereType<String>());
       if (_unreadFeedbackReplyCount != unreadCount) {
         final arrived = unreadCount > _unreadFeedbackReplyCount;
         setState(() => _unreadFeedbackReplyCount = unreadCount);
@@ -709,12 +714,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       context,
       playerId: user.id,
       playerName: user.name,
-      onRepliesRead: () {
+      onRepliesRead: (feedbackId) {
         if (mounted) {
           setState(() {
-            _unreadFeedbackReplyCount = 0;
-            _seenFeedbackReplyEventIds.clear();
+            _seenFeedbackReplyEventIds.remove(feedbackId);
           });
+          unawaited(_refreshFeedbackReplyCount(user.id));
         }
       },
     );
@@ -1417,7 +1422,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
 
   void _showSettingsDialog(BuildContext context) {
     final adsConsent = ref.read(adMobConsentServiceProvider);
-    final originalMusicTrack = ref.read(gameAudioServiceProvider).gameMusicTrack;
+    final originalMusicTrack =
+        ref.read(gameAudioServiceProvider).gameMusicTrack;
     showDialog(
       context: context,
       barrierDismissible: false,
@@ -1471,8 +1477,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                     value: rewardReminder.enabled,
                     onChanged: (enabled) {
                       unawaited(() async {
-                        final saved =
-                            await rewardReminder.setEnabled(enabled);
+                        final saved = await rewardReminder.setEnabled(enabled);
                         if (!saved && context.mounted) {
                           ScaffoldMessenger.of(context).showSnackBar(
                             const SnackBar(
@@ -1526,8 +1531,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                     onChanged: (track) {
                       if (track != null) {
                         unawaited(() async {
-                          final wasPreviewing =
-                              audio.isPreviewingGameMusic;
+                          final wasPreviewing = audio.isPreviewingGameMusic;
                           await audio.setGameMusicTrack(track);
                           if (!wasPreviewing) await audio.previewGameMusic();
                         }());
@@ -1797,8 +1801,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                                                       roomId: roomId,
                                                       playerId: playerId,
                                                       selectedColor: color,
-                                                      gameMode:
-                                                          matchedGameMode,
+                                                      gameMode: matchedGameMode,
                                                       requestDiceRoll: ref
                                                           .read(
                                                               webSocketServiceProvider)
