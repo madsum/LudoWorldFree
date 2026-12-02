@@ -421,7 +421,10 @@ class GameNotifier extends StateNotifier<GameState> {
         turnTimerRemainingMilliseconds: _activeTurnDuration.inMilliseconds,
         statusMessage: 'Three 6s! Moves reverted. Roll again.',
       );
-      _beginRollOpportunity();
+      // Three consecutive sixes forfeit the turn after rolling back the
+      // sequence's moves. Starting another roll opportunity here leaves the
+      // opponent waiting indefinitely in online games.
+      _nextTurn();
       return;
     }
 

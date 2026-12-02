@@ -2,6 +2,10 @@
 .env
 *.env
 *.env.example
+!admin-portal/.env.example
+admin-portal/node_modules/
+admin-portal/dist/
+admin-portal/data/
 
 # Miscellaneous
 run.sh

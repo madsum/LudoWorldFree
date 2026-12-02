@@ -1591,16 +1591,10 @@ class _GameScreenState extends ConsumerState<GameScreen>
             SizedBox(
               width: 44,
               child: isRollTurn
-                  ? Icon(
-                      indicatorsAboveCard
-                          ? Icons.arrow_downward_rounded
-                          : Icons.arrow_upward_rounded,
-                      color: Colors.white,
-                      size: 38,
-                      shadows: const [
-                        Shadow(color: Colors.white, blurRadius: 12),
-                        Shadow(color: Colors.white70, blurRadius: 5),
-                      ],
+                  ? _TurnRollArrow(
+                      pointsDown: indicatorsAboveCard,
+                      isLocalTurn:
+                          playerId == gameNotifier.onlineLocalPlayerId,
                     )
                   : null,
             ),
@@ -2119,6 +2113,59 @@ class _GameScreenState extends ConsumerState<GameScreen>
   Future<void> _returnHomeToLobby() async {
     await ref.read(gameAudioServiceProvider).stopAllAudio();
     if (mounted) context.go('/home');
+  }
+}
+
+class _TurnRollArrow extends StatefulWidget {
+  final bool pointsDown;
+  final bool isLocalTurn;
+
+  const _TurnRollArrow({
+    required this.pointsDown,
+    required this.isLocalTurn,
+  });
+
+  @override
+  State<_TurnRollArrow> createState() => _TurnRollArrowState();
+}
+
+class _TurnRollArrowState extends State<_TurnRollArrow>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _pulse = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 520),
+  )..repeat(reverse: true);
+
+  @override
+  void dispose() {
+    _pulse.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final color = widget.isLocalTurn ? const Color(0xFF00E676) : Colors.white;
+    return AnimatedBuilder(
+      animation: _pulse,
+      builder: (context, child) => Opacity(
+        opacity: 0.25 + _pulse.value * 0.75,
+        child: Transform.translate(
+          offset: Offset(0, (widget.pointsDown ? 1 : -1) * _pulse.value * 4),
+          child: child,
+        ),
+      ),
+      child: Icon(
+        widget.pointsDown
+            ? Icons.arrow_downward_rounded
+            : Icons.arrow_upward_rounded,
+        color: color,
+        size: 38,
+        shadows: [
+          Shadow(color: color, blurRadius: 12),
+          Shadow(color: color.withValues(alpha: 0.7), blurRadius: 5),
+        ],
+      ),
+    );
   }
 }
 
