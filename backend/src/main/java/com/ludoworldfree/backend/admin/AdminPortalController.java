@@ -10,6 +10,7 @@ import java.security.MessageDigest;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.LinkedHashMap;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -105,7 +106,14 @@ public class AdminPortalController {
     public List<Map<String, Object>> onlinePlayers() {
         return jdbc.query("""
                 SELECT presence.player_id AS player_id,
-                       COALESCE(profile.display_name, 'Unknown player') AS display_name,
+                       COALESCE(CASE
+                                    WHEN LOWER(BTRIM(COALESCE(profile.display_name, '')))
+                                         NOT IN ('', 'unknown player', 'guest player')
+                                    THEN BTRIM(profile.display_name)
+                                  END,
+                                NULLIF(BTRIM(feedback.player_name), ''),
+                                NULLIF(BTRIM(profile.display_name), ''),
+                                'Unknown player') AS display_name,
                        profile.avatar_url AS avatar_url,
                        profile.country AS country,
                        profile.country_flag AS country_flag,
@@ -117,10 +125,25 @@ public class AdminPortalController {
                        MAX(presence.last_seen_at) AS last_seen_at,
                        COUNT(*) AS connection_count
                 FROM ludo_admin_online_presence presence
-                LEFT JOIN player_profiles profile
-                  ON CAST(profile.user_id AS VARCHAR) = presence.player_id
+                LEFT JOIN LATERAL (
+                    SELECT p.*
+                    FROM player_profiles p
+                    WHERE CAST(p.user_id AS VARCHAR) = presence.player_id
+                       OR p.provider_id = presence.player_id
+                    ORDER BY CASE WHEN CAST(p.user_id AS VARCHAR) = presence.player_id
+                                  THEN 0 ELSE 1 END
+                    LIMIT 1
+                ) profile ON TRUE
+                LEFT JOIN LATERAL (
+                    SELECT feedback.player_name
+                    FROM ludo_admin_feedback feedback
+                    WHERE feedback.player_id = presence.player_id
+                    ORDER BY feedback.created_at DESC
+                    LIMIT 1
+                ) feedback ON TRUE
                 WHERE presence.expires_at > CURRENT_TIMESTAMP
-                GROUP BY presence.player_id, profile.display_name, profile.avatar_url,
+                GROUP BY presence.player_id, profile.display_name, feedback.player_name,
+                         profile.avatar_url,
                          profile.country, profile.country_flag, profile.auth_provider,
                          profile.preferred_game_type, profile.most_played_game_type,
                          profile.created_at
@@ -223,17 +246,32 @@ public class AdminPortalController {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Feedback note or reply is too long.");
         }
         String nextStatus = reply != null ? "read" : status != null ? status : (String) current.get("status");
-        jdbc.update("UPDATE ludo_admin_feedback SET status=?, admin_note=?, reply=?, updated_at=? WHERE id=?",
-                nextStatus, note == null ? current.get("adminNote") : note,
-                reply == null ? current.get("reply") : reply, java.sql.Timestamp.from(Instant.now()), id);
+        if (reply != null) {
+            jdbc.update("UPDATE ludo_admin_feedback SET status=?, admin_note=?, reply=?, updated_at=?, "
+                            + "reply_read_at=NULL WHERE id=?",
+                    nextStatus, note == null ? current.get("adminNote") : note, reply,
+                    java.sql.Timestamp.from(Instant.now()), id);
+        } else {
+            jdbc.update("UPDATE ludo_admin_feedback SET status=?, admin_note=?, reply=?, updated_at=? WHERE id=?",
+                    nextStatus, note == null ? current.get("adminNote") : note,
+                    current.get("reply"), java.sql.Timestamp.from(Instant.now()), id);
+        }
         Map<String, Object> updated = oneFeedback(id);
         if (reply != null) {
+            String messageId = appendFeedbackMessage(id, "ADMIN", reply, Instant.now());
             log.info("Admin feedback reply sent for playerId={} feedbackId={}",
                     current.get("playerId"), id);
             broadcast(Map.of("type", "FEEDBACK_REPLY", "playerId", current.get("playerId"),
-                    "feedbackId", id, "message", reply, "sentAt", updated.get("updatedAt")));
+                    "feedbackId", id, "messageId", messageId, "message", reply,
+                    "sentAt", updated.get("updatedAt")));
         }
         return updated;
+    }
+
+    @GetMapping("/admin/feedback/{id}/messages")
+    public List<Map<String, Object>> adminFeedbackMessages(@PathVariable String id) {
+        oneFeedback(id); // Ensure the ticket exists before returning its history.
+        return feedbackMessages(id);
     }
 
     @DeleteMapping("/admin/feedback/{id}")
@@ -248,6 +286,23 @@ public class AdminPortalController {
             HttpServletRequest request) {
         requireGameClient(key, request, "latest-announcements");
         return jdbc.query("SELECT * FROM ludo_admin_announcements WHERE active=TRUE AND expires_at>CURRENT_TIMESTAMP ORDER BY created_at DESC", ANNOUNCEMENT_ROW);
+    }
+
+    @PostMapping("/presence/heartbeat")
+    public Map<String, Object> playerPresenceHeartbeat(
+            @RequestHeader(value = "x-game-client-key", required = false) String key,
+            @RequestBody Map<String, Object> body, HttpServletRequest request) {
+        requireGameClientKey(key);
+        String playerId = clean(body.get("playerId"));
+        if (playerId.isEmpty() || playerId.length() > 128) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A valid playerId is required.");
+        }
+        if (!rateLimiter.allow("presence-player:" + playerId, 10, Duration.ofMinutes(1))
+                || !rateLimiter.allow("presence-ip:" + clientIp(request), 6000, Duration.ofMinutes(1))) {
+            throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "Presence update limit reached.");
+        }
+        onlinePresence.heartbeat(playerId);
+        return Map.of("online", true, "leaseSeconds", 60);
     }
 
     @PostMapping("/feedback")
@@ -273,20 +328,120 @@ public class AdminPortalController {
         jdbc.update("INSERT INTO ludo_admin_feedback (id,player_id,player_name,platform,app_version,category,message,status,admin_note,reply,created_at,updated_at) VALUES (?,?,?,?,?,?,?,'unread','','',?,?)",
                 id, playerId, playerName, platform, version, category, message,
                 java.sql.Timestamp.from(now), java.sql.Timestamp.from(now));
+        appendFeedbackMessage(id, "PLAYER", message, now);
         log.info("Feedback received id={} playerId={} platform={}", id, playerId, platform);
         return Map.of("id", id, "status", "unread", "createdAt", now.toString());
+    }
+
+    @GetMapping("/feedback/mine")
+    public List<Map<String, Object>> playerFeedbackTickets(
+            @RequestHeader(value = "x-game-client-key", required = false) String key,
+            @RequestParam String playerId) {
+        requireGameClientKey(key);
+        validatePlayerId(playerId);
+        return jdbc.query("SELECT id,category,message,status,created_at,updated_at,reply,reply_read_at "
+                        + "FROM ludo_admin_feedback WHERE player_id=? ORDER BY updated_at DESC LIMIT 100",
+                (rs, row) -> {
+                    Map<String, Object> ticket = new LinkedHashMap<>();
+                    ticket.put("feedbackId", rs.getString("id"));
+                    ticket.put("category", rs.getString("category"));
+                    ticket.put("message", rs.getString("message"));
+                    ticket.put("status", rs.getString("status"));
+                    ticket.put("createdAt", rs.getTimestamp("created_at").toInstant().toString());
+                    ticket.put("updatedAt", rs.getTimestamp("updated_at").toInstant().toString());
+                    ticket.put("hasUnreadReply", !clean(rs.getString("reply")).isEmpty()
+                            && rs.getTimestamp("reply_read_at") == null);
+                    return ticket;
+                }, playerId);
+    }
+
+    @GetMapping("/feedback/{feedbackId}/messages")
+    public List<Map<String, Object>> playerFeedbackMessages(
+            @RequestHeader(value = "x-game-client-key", required = false) String key,
+            @PathVariable String feedbackId, @RequestParam String playerId) {
+        requireGameClientKey(key);
+        validatePlayerId(playerId);
+        requirePlayerFeedback(feedbackId, playerId);
+        if (!rateLimiter.allow("feedback-thread-read:" + playerId, 120, Duration.ofMinutes(1))) {
+            throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "Conversation polling limit reached.");
+        }
+        return feedbackMessages(feedbackId);
+    }
+
+    @PostMapping("/feedback/{feedbackId}/messages")
+    public Map<String, Object> playerFeedbackMessage(
+            @RequestHeader(value = "x-game-client-key", required = false) String key,
+            @PathVariable String feedbackId, @RequestBody Map<String, Object> body,
+            HttpServletRequest request) {
+        requireGameClientKey(key);
+        String playerId = clean(body.get("playerId"));
+        String message = clean(body.get("message"));
+        validatePlayerId(playerId);
+        requirePlayerFeedback(feedbackId, playerId);
+        if (message.isEmpty() || message.length() > 2000) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Message must contain 1 to 2000 characters.");
+        }
+        if (!rateLimiter.allow("feedback-thread-send:" + playerId, 10, Duration.ofMinutes(10))
+                || !rateLimiter.allow("feedback-thread-ip:" + clientIp(request), 120, Duration.ofMinutes(1))) {
+            throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "Message limit reached.");
+        }
+        Instant now = Instant.now();
+        String messageId = appendFeedbackMessage(feedbackId, "PLAYER", message, now);
+        jdbc.update("UPDATE ludo_admin_feedback SET status='unread', updated_at=? WHERE id=?",
+                java.sql.Timestamp.from(now), feedbackId);
+        return Map.of("id", messageId, "sender", "PLAYER", "message", message,
+                "createdAt", now.toString());
     }
 
     @GetMapping("/feedback/replies")
     public List<Map<String, Object>> replies(@RequestHeader(value = "x-game-client-key", required = false) String key,
             @RequestParam String playerId, HttpServletRequest request) {
-        requireGameClient(key, request, "feedback-replies");
+        requireGameClientKey(key);
         if (playerId.isBlank() || playerId.length() > 128) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "playerId is required.");
         }
-        return jdbc.query("SELECT id,reply,updated_at FROM ludo_admin_feedback WHERE player_id=? AND reply<>'' ORDER BY updated_at DESC",
-                (rs, row) -> Map.of("feedbackId", rs.getString("id"), "message", rs.getString("reply"),
-                        "updatedAt", rs.getTimestamp("updated_at").toInstant().toString()), playerId);
+        if (!rateLimiter.allow("feedback-replies:" + playerId, 30, Duration.ofMinutes(1))) {
+            throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "Reply polling limit reached.");
+        }
+        return jdbc.query("SELECT id,reply,updated_at,reply_read_at FROM ludo_admin_feedback "
+                        + "WHERE player_id=? AND reply<>'' ORDER BY updated_at DESC",
+                (rs, row) -> {
+                    Map<String, Object> reply = new LinkedHashMap<>();
+                    reply.put("feedbackId", rs.getString("id"));
+                    reply.put("message", rs.getString("reply"));
+                    reply.put("updatedAt", rs.getTimestamp("updated_at").toInstant().toString());
+                    reply.put("isUnread", rs.getTimestamp("reply_read_at") == null);
+                    return reply;
+                }, playerId);
+    }
+
+    @PostMapping("/feedback/replies/read")
+    public Map<String, Object> markRepliesRead(
+            @RequestHeader(value = "x-game-client-key", required = false) String key,
+            @RequestBody Map<String, Object> body) {
+        requireGameClientKey(key);
+        String playerId = clean(body.get("playerId"));
+        Object rawIds = body.get("feedbackIds");
+        if (playerId.isEmpty() || playerId.length() > 128 || !(rawIds instanceof List<?> ids)
+                || ids.isEmpty() || ids.size() > 100) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Valid playerId and feedbackIds are required.");
+        }
+        List<String> feedbackIds = ids.stream().map(value -> value instanceof String id ? id : "")
+                .filter(id -> !id.isBlank() && id.length() <= 64).distinct().toList();
+        if (feedbackIds.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "No valid feedbackIds were supplied.");
+        }
+        if (!rateLimiter.allow("feedback-replies-read:" + playerId, 20, Duration.ofMinutes(1))) {
+            throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "Reply update limit reached.");
+        }
+        String placeholders = String.join(",", java.util.Collections.nCopies(feedbackIds.size(), "?"));
+        List<Object> parameters = new ArrayList<>();
+        parameters.add(playerId);
+        parameters.addAll(feedbackIds);
+        int markedRead = jdbc.update("UPDATE ludo_admin_feedback SET reply_read_at=CURRENT_TIMESTAMP "
+                + "WHERE player_id=? AND id IN (" + placeholders + ") AND reply<>'' AND reply_read_at IS NULL",
+                parameters.toArray());
+        return Map.of("markedRead", markedRead);
     }
 
     private Map<String, Object> oneAnnouncement(String id) {
@@ -297,6 +452,39 @@ public class AdminPortalController {
     private Map<String, Object> oneFeedback(String id) {
         try { return jdbc.queryForObject("SELECT * FROM ludo_admin_feedback WHERE id=?", FEEDBACK_ROW, id); }
         catch (EmptyResultDataAccessException missing) { throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Feedback not found."); }
+    }
+
+    private List<Map<String, Object>> feedbackMessages(String feedbackId) {
+        return jdbc.query("SELECT id,sender,message,created_at FROM ludo_admin_feedback_messages "
+                        + "WHERE feedback_id=? ORDER BY created_at ASC,id ASC",
+                (rs, row) -> Map.of(
+                        "id", rs.getString("id"),
+                        "sender", rs.getString("sender"),
+                        "message", rs.getString("message"),
+                        "createdAt", rs.getTimestamp("created_at").toInstant().toString()),
+                feedbackId);
+    }
+
+    private String appendFeedbackMessage(String feedbackId, String sender, String message, Instant createdAt) {
+        String id = UUID.randomUUID().toString();
+        jdbc.update("INSERT INTO ludo_admin_feedback_messages (id,feedback_id,sender,message,created_at) "
+                        + "VALUES (?,?,?,?,?)",
+                id, feedbackId, sender, message, java.sql.Timestamp.from(createdAt));
+        return id;
+    }
+
+    private void requirePlayerFeedback(String feedbackId, String playerId) {
+        Integer owned = jdbc.queryForObject("SELECT COUNT(*) FROM ludo_admin_feedback WHERE id=? AND player_id=?",
+                Integer.class, feedbackId, playerId);
+        if (owned == null || owned == 0) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Feedback conversation not found.");
+        }
+    }
+
+    private void validatePlayerId(String playerId) {
+        if (playerId == null || playerId.isBlank() || playerId.length() > 128) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A valid playerId is required.");
+        }
     }
 
     private void broadcast(Map<String, Object> payload) {
@@ -313,6 +501,10 @@ public class AdminPortalController {
         if (!rateLimiter.allow(bucket + ":" + clientIp(request), 30, Duration.ofMinutes(1))) {
             throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "Request limit reached.");
         }
+        requireGameClientKey(supplied);
+    }
+
+    private void requireGameClientKey(String supplied) {
         if (gameClientKey.isBlank() || supplied == null || !MessageDigest.isEqual(
                 gameClientKey.getBytes(StandardCharsets.UTF_8), supplied.getBytes(StandardCharsets.UTF_8))) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid game client key.");

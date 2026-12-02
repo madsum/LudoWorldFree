@@ -9,6 +9,7 @@ Future<void> showPlayerFeedbackDialog(
   BuildContext context, {
   required String playerId,
   required String playerName,
+  required VoidCallback onRepliesRead,
 }) async {
   await showModalBottomSheet<void>(
     context: context,
@@ -21,6 +22,7 @@ Future<void> showPlayerFeedbackDialog(
     builder: (_) => _PlayerFeedbackSheet(
       playerId: playerId,
       playerName: playerName,
+      onRepliesRead: onRepliesRead,
     ),
   );
 }
@@ -29,10 +31,12 @@ class _PlayerFeedbackSheet extends StatefulWidget {
   const _PlayerFeedbackSheet({
     required this.playerId,
     required this.playerName,
+    required this.onRepliesRead,
   });
 
   final String playerId;
   final String playerName;
+  final VoidCallback onRepliesRead;
 
   @override
   State<_PlayerFeedbackSheet> createState() =>
@@ -49,15 +53,21 @@ class _PlayerFeedbackSheetState extends State<_PlayerFeedbackSheet> {
 
   final _formKey = GlobalKey<FormState>();
   final _messageController = TextEditingController();
+  final _replyController = TextEditingController();
   late final Dio _dio;
   String _category = 'General';
   bool _sending = false;
-  bool _loadingReplies = true;
-  bool _replyLoadInFlight = false;
+  bool _loadingConversations = false;
+  bool _loadingThread = false;
+  bool _threadRefreshInFlight = false;
+  bool _sendingReply = false;
   bool _showReplies = false;
+  String? _selectedFeedbackId;
   String? _error;
   String? _success;
-  List<Map<String, dynamic>> _replies = const [];
+  List<Map<String, dynamic>> _tickets = const [];
+  List<Map<String, dynamic>> _thread = const [];
+  Timer? _threadPollTimer;
 
   @override
   void initState() {
@@ -67,12 +77,13 @@ class _PlayerFeedbackSheetState extends State<_PlayerFeedbackSheet> {
       connectTimeout: const Duration(seconds: 10),
       receiveTimeout: const Duration(seconds: 10),
     ));
-    unawaited(_loadReplies());
   }
 
   @override
   void dispose() {
     _messageController.dispose();
+    _replyController.dispose();
+    _threadPollTimer?.cancel();
     _dio.close();
     super.dispose();
   }
@@ -93,7 +104,7 @@ class _PlayerFeedbackSheetState extends State<_PlayerFeedbackSheet> {
       final platform = defaultTargetPlatform == TargetPlatform.iOS
           ? 'iOS'
           : 'Android';
-      await _dio.post(
+      final response = await _dio.post<Map<String, dynamic>>(
         '/feedback',
         data: {
           'playerId': widget.playerId,
@@ -111,7 +122,12 @@ class _PlayerFeedbackSheetState extends State<_PlayerFeedbackSheet> {
       );
       if (!mounted) return;
       _messageController.clear();
-      setState(() => _success = 'Thanks! Your feedback was sent to the Ludo team.');
+      final feedbackId = response.data?['id']?.toString();
+      setState(() {
+        _success = 'Thanks! Your feedback was sent to the Ludo team.';
+        _showReplies = true;
+      });
+      await _loadConversations(preferredFeedbackId: feedbackId);
     } on DioException catch (error) {
       if (!mounted) return;
       final statusCode = error.response?.statusCode;
@@ -135,36 +151,207 @@ class _PlayerFeedbackSheetState extends State<_PlayerFeedbackSheet> {
     }
   }
 
-  Future<void> _loadReplies() async {
-    if (_replyLoadInFlight) return;
+  Future<void> _loadConversations({String? preferredFeedbackId}) async {
     if (AppConstants.gameClientKey.isEmpty) {
-      if (mounted) setState(() => _loadingReplies = false);
+      if (mounted) setState(() => _loadingConversations = false);
       return;
     }
-    _replyLoadInFlight = true;
-    if (mounted) setState(() => _loadingReplies = true);
+    if (mounted) setState(() => _loadingConversations = true);
     try {
       final response = await _dio.get<List<dynamic>>(
-        '/feedback/replies',
+        '/feedback/mine',
         queryParameters: {'playerId': widget.playerId},
         options: Options(headers: {
           'x-game-client-key': AppConstants.gameClientKey,
         }),
       );
       if (!mounted) return;
-      setState(() {
-        _replies = (response.data ?? const <dynamic>[])
-            .whereType<Map>()
-            .map((item) => Map<String, dynamic>.from(item))
-            .toList(growable: false);
-      });
+      final tickets = (response.data ?? const <dynamic>[])
+          .whereType<Map>()
+          .map((item) => Map<String, dynamic>.from(item))
+          .toList(growable: false);
+      setState(() => _tickets = tickets);
+      if (tickets.isEmpty) {
+        _threadPollTimer?.cancel();
+        setState(() {
+          _selectedFeedbackId = null;
+          _thread = const [];
+        });
+        return;
+      }
+      final wantedId = preferredFeedbackId ?? _selectedFeedbackId;
+      if (wantedId == null) {
+        _threadPollTimer?.cancel();
+        setState(() {
+          _selectedFeedbackId = null;
+          _thread = const [];
+        });
+        return;
+      }
+      final selected = tickets.firstWhere(
+        (ticket) => ticket['feedbackId']?.toString() == wantedId,
+        orElse: () => tickets.first,
+      );
+      await _selectConversation(selected);
     } on DioException catch (error) {
       if (mounted && error.response?.statusCode != 404) {
-        setState(() => _error = 'Could not load replies right now.');
+        setState(() => _error = 'Could not load your conversations right now.');
       }
     } finally {
-      _replyLoadInFlight = false;
-      if (mounted) setState(() => _loadingReplies = false);
+      if (mounted) setState(() => _loadingConversations = false);
+    }
+  }
+
+  Future<void> _openReplies() async {
+    setState(() {
+      _showReplies = true;
+      _error = null;
+      _loadingConversations = true;
+    });
+    await _loadConversations();
+  }
+
+  Future<void> _selectConversation(Map<String, dynamic> ticket) async {
+    final feedbackId = ticket['feedbackId']?.toString();
+    if (feedbackId == null || feedbackId.isEmpty) return;
+    _threadPollTimer?.cancel();
+    setState(() {
+      _selectedFeedbackId = feedbackId;
+      _loadingThread = true;
+      _thread = const [];
+      _error = null;
+    });
+    try {
+      final response = await _dio.get<List<dynamic>>(
+        '/feedback/$feedbackId/messages',
+        queryParameters: {'playerId': widget.playerId},
+        options: Options(headers: {
+          'x-game-client-key': AppConstants.gameClientKey,
+        }),
+      );
+      if (!mounted) return;
+      final messages = (response.data ?? const <dynamic>[])
+          .whereType<Map>()
+          .map((item) => Map<String, dynamic>.from(item))
+          .toList(growable: false);
+      setState(() => _thread = messages);
+      if (ticket['hasUnreadReply'] == true) {
+        await _dio.post<void>(
+          '/feedback/replies/read',
+          data: {'playerId': widget.playerId, 'feedbackIds': [feedbackId]},
+          options: Options(headers: {
+            'x-game-client-key': AppConstants.gameClientKey,
+          }),
+        );
+        if (!mounted) return;
+        setState(() {
+          _tickets = _tickets.map((item) => item['feedbackId'] == feedbackId
+              ? {...item, 'hasUnreadReply': false}
+              : item).toList(growable: false);
+        });
+        widget.onRepliesRead();
+      }
+      _threadPollTimer = Timer.periodic(const Duration(seconds: 6), (_) {
+        unawaited(_refreshSelectedThread(feedbackId));
+      });
+    } on DioException catch (error) {
+      if (mounted) {
+        setState(() => _error = error.response?.statusCode == 429
+            ? 'Please wait a moment before trying again.'
+            : 'Could not load this conversation. Please try again.');
+      }
+    } finally {
+      if (mounted) setState(() => _loadingThread = false);
+    }
+  }
+
+  Future<void> _refreshSelectedThread(String feedbackId) async {
+    if (!mounted || _selectedFeedbackId != feedbackId || _loadingThread ||
+        _threadRefreshInFlight) return;
+    _threadRefreshInFlight = true;
+    try {
+      final response = await _dio.get<List<dynamic>>(
+        '/feedback/$feedbackId/messages',
+        queryParameters: {'playerId': widget.playerId},
+        options: Options(headers: {
+          'x-game-client-key': AppConstants.gameClientKey,
+        }),
+      );
+      if (!mounted || _selectedFeedbackId != feedbackId) return;
+      final messages = (response.data ?? const <dynamic>[])
+          .whereType<Map>()
+          .map((item) => Map<String, dynamic>.from(item))
+          .toList(growable: false);
+      if (messages.length != _thread.length) {
+        final oldIds = _thread.map((item) => item['id']).toSet();
+        final gotAdminMessage = messages.any((item) =>
+            item['sender'] == 'ADMIN' && !oldIds.contains(item['id']));
+        setState(() => _thread = messages);
+        if (gotAdminMessage) {
+          await _dio.post<void>(
+            '/feedback/replies/read',
+            data: {'playerId': widget.playerId, 'feedbackIds': [feedbackId]},
+            options: Options(headers: {
+              'x-game-client-key': AppConstants.gameClientKey,
+            }),
+          );
+          if (!mounted) return;
+          setState(() {
+            _tickets = _tickets.map((ticket) =>
+                ticket['feedbackId'] == feedbackId
+                    ? {...ticket, 'hasUnreadReply': false}
+                    : ticket).toList(growable: false);
+          });
+          widget.onRepliesRead();
+        }
+      }
+    } on DioException catch (error) {
+      debugPrint('[FeedbackThread] Refresh failed: ${error.message}');
+    } finally {
+      _threadRefreshInFlight = false;
+    }
+  }
+
+  void _backToConversations() {
+    _threadPollTimer?.cancel();
+    setState(() => _selectedFeedbackId = null);
+  }
+
+  Future<void> _sendPlayerReply() async {
+    final feedbackId = _selectedFeedbackId;
+    final message = _replyController.text.trim();
+    if (feedbackId == null || message.isEmpty || _sendingReply) return;
+    setState(() {
+      _sendingReply = true;
+      _error = null;
+    });
+    try {
+      await _dio.post<void>(
+        '/feedback/$feedbackId/messages',
+        data: {'playerId': widget.playerId, 'message': message},
+        options: Options(headers: {
+          'x-game-client-key': AppConstants.gameClientKey,
+        }),
+      );
+      if (!mounted) return;
+      _replyController.clear();
+      await _refreshSelectedThread(feedbackId);
+      if (mounted) {
+        setState(() {
+          _tickets = _tickets.map((ticket) =>
+              ticket['feedbackId'] == feedbackId
+                  ? {...ticket, 'status': 'unread', 'updatedAt': DateTime.now().toUtc().toIso8601String()}
+                  : ticket).toList(growable: false);
+        });
+      }
+    } on DioException catch (error) {
+      if (mounted) {
+        setState(() => _error = error.response?.statusCode == 429
+            ? 'Please wait before sending another message.'
+            : 'Could not send your reply. Please try again.');
+      }
+    } finally {
+      if (mounted) setState(() => _sendingReply = false);
     }
   }
 
@@ -243,10 +430,7 @@ class _PlayerFeedbackSheetState extends State<_PlayerFeedbackSheet> {
                   _tabButton('Send feedback', !_showReplies,
                       () => setState(() => _showReplies = false)),
                   const SizedBox(width: 8),
-                  _tabButton('Admin replies', _showReplies, () {
-                    setState(() => _showReplies = true);
-                    unawaited(_loadReplies());
-                  }),
+                  _tabButton('My conversations', _showReplies, _openReplies),
                 ],
               ),
             ),
@@ -369,24 +553,181 @@ class _PlayerFeedbackSheetState extends State<_PlayerFeedbackSheet> {
   }
 
   Widget _buildReplies(ScrollController scrollController) {
-    if (_loadingReplies) {
+    if (_loadingConversations) {
       return const Center(child: CircularProgressIndicator());
     }
-    if (_replies.isEmpty) {
+    if (_selectedFeedbackId != null) {
+      final selected = _tickets.firstWhere(
+        (ticket) => ticket['feedbackId']?.toString() == _selectedFeedbackId,
+        orElse: () => const <String, dynamic>{},
+      );
+      return Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 4, 14, 8),
+            child: Row(
+              children: [
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  onPressed: _backToConversations,
+                  icon: const Icon(Icons.arrow_back_rounded,
+                      color: Colors.white70),
+                ),
+                Expanded(
+                  child: Text(
+                    selected['category']?.toString() ?? 'Feedback conversation',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                        color: Colors.white, fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (_loadingThread)
+            const Expanded(child: Center(child: CircularProgressIndicator()))
+          else if (_thread.isEmpty)
+            const Expanded(
+              child: Center(
+                child: Text('No messages in this conversation yet.',
+                    style: TextStyle(color: Colors.white70)),
+              ),
+            )
+          else
+            Expanded(
+              child: ListView.builder(
+                controller: scrollController,
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+                itemCount: _thread.length,
+                itemBuilder: (context, index) {
+                  final item = _thread[index];
+                  final isPlayer = item['sender'] == 'PLAYER';
+                  return Align(
+                    alignment: isPlayer
+                        ? Alignment.centerRight
+                        : Alignment.centerLeft,
+                    child: Container(
+                      constraints: BoxConstraints(
+                        maxWidth: MediaQuery.sizeOf(context).width * 0.76,
+                      ),
+                      margin: const EdgeInsets.only(bottom: 10),
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: isPlayer
+                            ? const Color(0xFF174E73)
+                            : const Color(0xFF17294A),
+                        border: Border.all(
+                          color: isPlayer
+                              ? const Color(0xFF35BDEB).withValues(alpha: 0.45)
+                              : Colors.white12,
+                        ),
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                isPlayer
+                                    ? Icons.person_rounded
+                                    : Icons.support_agent_rounded,
+                                size: 14,
+                                color: isPlayer
+                                    ? const Color(0xFF63D8FF)
+                                    : const Color(0xFFFFCF47),
+                              ),
+                              const SizedBox(width: 5),
+                              Text(
+                                isPlayer ? 'You' : 'Ludo Support',
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Text(
+                                _formatDate(item['createdAt']),
+                                style: TextStyle(
+                                  color: Colors.white.withValues(alpha: 0.55),
+                                  fontSize: 9,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 7),
+                          Text(
+                            item['message']?.toString() ?? '',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 12,
+                              height: 1.4,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 8, 14, 12),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _replyController,
+                    minLines: 1,
+                    maxLines: 4,
+                    maxLength: 2000,
+                    enabled: !_sendingReply,
+                    style: const TextStyle(color: Colors.white, fontSize: 12),
+                    decoration: _inputDecoration(
+                      hintText: 'Write a reply…',
+                    ).copyWith(counterText: ''),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                IconButton.filled(
+                  onPressed: _sendingReply ? null : _sendPlayerReply,
+                  style: IconButton.styleFrom(
+                    backgroundColor: const Color(0xFF1689FF),
+                    foregroundColor: Colors.white,
+                  ),
+                  icon: _sendingReply
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.send_rounded, size: 18),
+                ),
+              ],
+            ),
+          ),
+        ],
+      );
+    }
+    if (_tickets.isEmpty) {
       return Center(
         child: Padding(
           padding: const EdgeInsets.all(28),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(Icons.mark_chat_unread_rounded,
+              const Icon(Icons.forum_rounded,
                   color: Color(0xFFFFC928), size: 38),
               const SizedBox(height: 10),
-              const Text('No replies yet',
+              const Text('No conversations yet',
                   style: TextStyle(color: Colors.white, fontSize: 15)),
               const SizedBox(height: 5),
               Text(
-                'When our team replies to your feedback, you’ll find it here.',
+                'Send feedback and continue the conversation with Ludo Support here.',
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   color: Colors.white.withValues(alpha: 0.62),
@@ -401,49 +742,75 @@ class _PlayerFeedbackSheetState extends State<_PlayerFeedbackSheet> {
     return ListView.separated(
       controller: scrollController,
       padding: const EdgeInsets.fromLTRB(18, 8, 18, 24),
-      itemCount: _replies.length,
+      itemCount: _tickets.length,
       separatorBuilder: (_, __) => const SizedBox(height: 10),
       itemBuilder: (context, index) {
-        final reply = _replies[index];
-        return Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: const Color(0xFF14264A),
-            border: Border.all(color: Colors.white12),
-            borderRadius: BorderRadius.circular(13),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  const Icon(Icons.support_agent_rounded,
-                      color: Color(0xFFFFC928), size: 17),
-                  const SizedBox(width: 6),
-                  const Expanded(
-                    child: Text('Reply from Ludo Support',
+        final ticket = _tickets[index];
+        final unread = ticket['hasUnreadReply'] == true;
+        return InkWell(
+          onTap: () => unawaited(_selectConversation(ticket)),
+          borderRadius: BorderRadius.circular(13),
+          child: Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: const Color(0xFF14264A),
+              border: Border.all(
+                  color: unread ? const Color(0xFF299BFF) : Colors.white12),
+              borderRadius: BorderRadius.circular(13),
+            ),
+            child: Row(
+              children: [
+                const Icon(Icons.forum_rounded,
+                    color: Color(0xFFFFC928), size: 20),
+                const SizedBox(width: 11),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              ticket['category']?.toString() ?? 'Feedback',
+                              style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w800),
+                            ),
+                          ),
+                          Text(
+                            _formatDate(ticket['updatedAt']),
+                            style: TextStyle(
+                                color: Colors.white.withValues(alpha: 0.55),
+                                fontSize: 9),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 5),
+                      Text(
+                        ticket['message']?.toString() ?? '',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                            color: Colors.white, fontWeight: FontWeight.w700)),
+                            color: Colors.white.withValues(alpha: 0.72),
+                            fontSize: 11),
+                      ),
+                      if (unread) ...[
+                        const SizedBox(height: 6),
+                        const Text('NEW REPLY',
+                            style: TextStyle(
+                                color: Color(0xFF71D8FF),
+                                fontSize: 9,
+                                fontWeight: FontWeight.w900)),
+                      ],
+                    ],
                   ),
-                  Text(
-                    _formatDate(reply['updatedAt']),
-                    style: TextStyle(
-                      color: Colors.white.withValues(alpha: 0.55),
-                      fontSize: 9,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Text(
-                reply['message']?.toString() ?? '',
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 13,
-                  height: 1.45,
                 ),
-              ),
-            ],
+                const SizedBox(width: 5),
+                const Icon(Icons.chevron_right_rounded,
+                    color: Colors.white54),
+              ],
+            ),
           ),
         );
       },

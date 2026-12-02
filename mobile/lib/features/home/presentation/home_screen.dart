@@ -14,6 +14,7 @@ import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/network/websocket_service.dart';
 import '../../../core/network/api_client.dart';
+import '../../../core/network/admin_broadcast_service.dart';
 import '../../../core/ads/ad_mob_consent_service.dart';
 import '../../../core/ads/rewarded_ad_service.dart';
 import '../../../core/notifications/daily_reward_reminder_service.dart';
@@ -53,13 +54,16 @@ class HomeScreen extends ConsumerStatefulWidget {
   ConsumerState<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends ConsumerState<HomeScreen> {
+class _HomeScreenState extends ConsumerState<HomeScreen>
+    with WidgetsBindingObserver {
   late final ProviderSubscription<AuthState> _authSubscription;
   late final VoiceCallService _voiceCallService;
+  StreamSubscription<Map<String, dynamic>>? _adminFeedbackReplySubscription;
   Timer? _dailyBonusStartupTimer;
   Timer? _dailyBonusStartupPoll;
   Timer? _buddyRequestPollTimer;
   Timer? _friendInboxPollTimer;
+  Timer? _feedbackReplyPollTimer;
   Timer? _buddyGameInvitePollTimer;
   final ValueNotifier<int> _currentNavIndex = ValueNotifier(0);
   bool _isClaimingReward = false;
@@ -68,16 +72,20 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   String? _dailyBonusPopupPlayerId;
   String? _buddyRequestPollPlayerId;
   String? _friendInboxPlayerId;
+  String? _feedbackReplyPlayerId;
   String? _buddyGameInvitePlayerId;
   DateTime? _outgoingBuddyRequestCursor;
   bool _voiceCallDialogShowing = false;
   bool _buddyRequestPollInFlight = false;
   bool _friendInboxPollInFlight = false;
+  bool _feedbackReplyPollInFlight = false;
   bool _buddyGameInvitePollInFlight = false;
   bool _buddyRequestDialogShowing = false;
   bool _friendChatDialogShowing = false;
   bool _buddyGameInviteDialogShowing = false;
   bool _claimingReferral = false;
+  int _unreadFeedbackReplyCount = 0;
+  final Set<String> _seenFeedbackReplyEventIds = <String>{};
   final Set<String> _seenBuddyRequestIds = <String>{};
   final Set<String> _seenFriendMessageIds = <String>{};
   final Set<String> _seenBuddyGameInviteIds = <String>{};
@@ -89,6 +97,32 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _adminFeedbackReplySubscription = ref
+        .read(adminBroadcastServiceProvider)
+        .events
+        .listen((event) {
+      if (event['type'] == 'FEEDBACK_REPLY') {
+        final feedbackId = event['feedbackId']?.toString();
+        if (feedbackId != null && feedbackId.isNotEmpty &&
+            _seenFeedbackReplyEventIds.add(feedbackId)) {
+          if (_seenFeedbackReplyEventIds.length > 500) {
+            _seenFeedbackReplyEventIds.clear();
+            _seenFeedbackReplyEventIds.add(feedbackId);
+          }
+          if (mounted) {
+            setState(() {
+              _unreadFeedbackReplyCount++;
+            });
+            ref.read(gameAudioServiceProvider).playEffect('audio/new-msg.mp3');
+          }
+        }
+        final playerId = ref.read(authControllerProvider).user?.id;
+        if (playerId != null) {
+          unawaited(_refreshFeedbackReplyCount(playerId));
+        }
+      }
+    });
     // Apply the opt-out-by-default reminder preference as soon as the lobby opens.
     ref.read(dailyRewardReminderServiceProvider);
     _waitForStartupUser();
@@ -118,6 +152,18 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      final playerId = ref.read(authControllerProvider).user?.id;
+      if (playerId != null) _startFeedbackReplyPolling(playerId);
+    } else if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached) {
+      _feedbackReplyPollTimer?.cancel();
+      _feedbackReplyPollTimer = null;
+    }
+  }
+
+  @override
   void didUpdateWidget(covariant HomeScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     final code = widget.initialReferralCode;
@@ -138,9 +184,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       _dailyBonusStartupTimer?.cancel();
       _buddyRequestPollTimer?.cancel();
       _friendInboxPollTimer?.cancel();
+      _feedbackReplyPollTimer?.cancel();
       _buddyGameInvitePollTimer?.cancel();
       _buddyRequestPollPlayerId = null;
       _friendInboxPlayerId = null;
+      _feedbackReplyPlayerId = null;
+      _unreadFeedbackReplyCount = 0;
+      _seenFeedbackReplyEventIds.clear();
       _buddyGameInvitePlayerId = null;
       _outgoingBuddyRequestCursor = null;
       _seenBuddyRequestIds.clear();
@@ -154,6 +204,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       return;
     }
     unawaited(_voiceCallService.connect(user.id));
+    _startFeedbackReplyPolling(user.id);
     unawaited(_claimPendingReferral(user.id));
     _startBuddyRequestPolling(user.id);
     _startFriendInboxPolling(user.id);
@@ -164,6 +215,45 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
     _dailyBonusPopupPlayerId = user.id;
     _queueDailyBonusCheck(user.id);
+  }
+
+  void _startFeedbackReplyPolling(String playerId) {
+    if (_feedbackReplyPlayerId == playerId &&
+        _feedbackReplyPollTimer?.isActive == true) {
+      return;
+    }
+    _feedbackReplyPollTimer?.cancel();
+    _feedbackReplyPlayerId = playerId;
+    unawaited(_refreshFeedbackReplyCount(playerId));
+    _feedbackReplyPollTimer = Timer.periodic(
+      const Duration(seconds: 20),
+      (_) => unawaited(_refreshFeedbackReplyCount(playerId)),
+    );
+  }
+
+  Future<void> _refreshFeedbackReplyCount(String playerId) async {
+    if (_feedbackReplyPollInFlight ||
+        !mounted ||
+        ref.read(authControllerProvider).user?.id != playerId) {
+      return;
+    }
+    _feedbackReplyPollInFlight = true;
+    try {
+      final replies = await ref
+          .read(adminBroadcastServiceProvider)
+          .fetchFeedbackReplies(playerId);
+      if (replies == null || !mounted) return;
+      final unreadCount = replies.where((reply) => reply['isUnread'] == true).length;
+      if (_unreadFeedbackReplyCount != unreadCount) {
+        final arrived = unreadCount > _unreadFeedbackReplyCount;
+        setState(() => _unreadFeedbackReplyCount = unreadCount);
+        if (arrived) {
+          ref.read(gameAudioServiceProvider).playEffect('audio/new-msg.mp3');
+        }
+      }
+    } finally {
+      _feedbackReplyPollInFlight = false;
+    }
   }
 
   Future<void> _claimPendingReferral(String playerId) async {
@@ -619,7 +709,16 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       context,
       playerId: user.id,
       playerName: user.name,
+      onRepliesRead: () {
+        if (mounted) {
+          setState(() {
+            _unreadFeedbackReplyCount = 0;
+            _seenFeedbackReplyEventIds.clear();
+          });
+        }
+      },
     );
+    unawaited(_refreshFeedbackReplyCount(user.id));
   }
 
   Future<void> _loadDailyBonusStatus(String userId) async {
@@ -1563,10 +1662,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _dailyBonusStartupTimer?.cancel();
     _dailyBonusStartupPoll?.cancel();
     _buddyRequestPollTimer?.cancel();
     _friendInboxPollTimer?.cancel();
+    _feedbackReplyPollTimer?.cancel();
+    _adminFeedbackReplySubscription?.cancel();
     _buddyGameInvitePollTimer?.cancel();
     _voiceCallService.removeListener(_handleVoiceCallServiceChanged);
     unawaited(_voiceCallService.disconnect());
@@ -1625,6 +1727,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     _showComingSoonSnackBar('Mailbox Inbox');
                   },
                   onFeedbackPressed: _openPlayerFeedback,
+                  unreadFeedbackReplyCount: _unreadFeedbackReplyCount,
                   onShopPressed: () {
                     _showComingSoonSnackBar('Coin & Diamond Store');
                   },

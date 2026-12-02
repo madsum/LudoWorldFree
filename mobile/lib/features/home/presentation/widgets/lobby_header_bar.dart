@@ -25,6 +25,7 @@ class LobbyHeaderBar extends StatelessWidget {
   final VoidCallback onSettingsPressed;
   final VoidCallback onInboxPressed;
   final VoidCallback onFeedbackPressed;
+  final int unreadFeedbackReplyCount;
   final VoidCallback onShopPressed;
 
   const LobbyHeaderBar({
@@ -40,6 +41,7 @@ class LobbyHeaderBar extends StatelessWidget {
     required this.onSettingsPressed,
     required this.onInboxPressed,
     required this.onFeedbackPressed,
+    this.unreadFeedbackReplyCount = 0,
     required this.onShopPressed,
   });
 
@@ -200,45 +202,94 @@ class LobbyHeaderBar extends StatelessWidget {
             // Prominent feedback shortcut, kept compact for narrow phones.
             Builder(builder: (context) {
               final compact = MediaQuery.sizeOf(context).width < 390;
-              return Material(
-                color: Colors.transparent,
-                child: InkWell(
-                  onTap: onFeedbackPressed,
-                  borderRadius: BorderRadius.circular(9),
-                  child: Container(
-                    height: 30,
-                    padding: EdgeInsets.symmetric(
-                        horizontal: compact ? 6 : 9),
-                    decoration: BoxDecoration(
-                      gradient: const LinearGradient(
-                        colors: [Color(0xFFFFE15A), Color(0xFFFFA52B)],
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                      ),
+              return Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  Material(
+                    color: Colors.transparent,
+                    child: InkWell(
+                      onTap: onFeedbackPressed,
                       borderRadius: BorderRadius.circular(9),
-                      border: Border.all(color: Colors.white, width: 1),
-                      boxShadow: const [
-                        BoxShadow(color: Colors.black45, blurRadius: 4),
-                      ],
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(Icons.chat_bubble_rounded,
-                            color: Color(0xFF17213C), size: 13),
-                        const SizedBox(width: 4),
-                        Text(
-                          'FEEDBACK',
-                          style: GoogleFonts.poppins(
-                            color: const Color(0xFF17213C),
-                            fontSize: compact ? 8 : 9,
-                            fontWeight: FontWeight.w900,
+                      child: Container(
+                        height: 30,
+                        padding: EdgeInsets.symmetric(
+                            horizontal: compact ? 6 : 9),
+                        decoration: BoxDecoration(
+                          gradient: const LinearGradient(
+                            colors: [Color(0xFFFFE15A), Color(0xFFFFA52B)],
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
                           ),
+                          borderRadius: BorderRadius.circular(9),
+                          border: Border.all(color: Colors.white, width: 1),
+                          boxShadow: const [
+                            BoxShadow(color: Colors.black45, blurRadius: 4),
+                          ],
                         ),
-                      ],
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.chat_bubble_rounded,
+                                color: Color(0xFF17213C), size: 13),
+                            const SizedBox(width: 4),
+                            Text(
+                              'FEEDBACK',
+                              style: GoogleFonts.poppins(
+                                color: const Color(0xFF17213C),
+                                fontSize: compact ? 8 : 9,
+                                fontWeight: FontWeight.w900,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
                     ),
                   ),
-                ),
+                  if (unreadFeedbackReplyCount > 0)
+                    Positioned(
+                      right: -7,
+                      top: -8,
+                      child: Container(
+                        constraints: const BoxConstraints(minHeight: 20),
+                        padding: const EdgeInsets.symmetric(horizontal: 5),
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          gradient: const LinearGradient(
+                            colors: [Color(0xFF7BE8FF), Color(0xFF1678FF)],
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                          ),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: Colors.white, width: 1.4),
+                          boxShadow: const [
+                            BoxShadow(
+                              color: Color(0xAA1689FF),
+                              blurRadius: 8,
+                              spreadRadius: 1,
+                            ),
+                          ],
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.mark_email_unread_rounded,
+                                color: Colors.white, size: 10),
+                            const SizedBox(width: 2),
+                            Text(
+                              unreadFeedbackReplyCount > 9
+                                  ? '9+'
+                                  : '$unreadFeedbackReplyCount',
+                              style: GoogleFonts.poppins(
+                                color: Colors.white,
+                                fontSize: 9,
+                                fontWeight: FontWeight.w900,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
               );
             }),
 

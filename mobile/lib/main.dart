@@ -56,6 +56,8 @@ class _LudoWorldFreeAppState extends ConsumerState<LudoWorldFreeApp>
   ProviderSubscription<AuthState>? _authSubscription;
   StreamSubscription<Map<String, dynamic>>? _adminBroadcastSubscription;
   StreamSubscription<Uri>? _linkSubscription;
+  Timer? _presenceHeartbeatTimer;
+  String? _presenceHeartbeatPlayerId;
   final Map<String, DateTime> _recentFriendLinks = <String, DateTime>{};
   final List<Map<String, dynamic>> _pendingAdminEvents = [];
   final SecureStorageService _secureStorage = SecureStorageService();
@@ -89,10 +91,35 @@ class _LudoWorldFreeAppState extends ConsumerState<LudoWorldFreeApp>
   void _handleAdminAuthChanged(AuthState? previous, AuthState next) {
     final playerId = next.user?.id;
     if (playerId == null) {
+      _stopPresenceHeartbeat();
       unawaited(_adminBroadcastService.disconnect());
       return;
     }
     unawaited(_adminBroadcastService.connect(playerId));
+    _startPresenceHeartbeat(playerId);
+  }
+
+  void _startPresenceHeartbeat(String playerId) {
+    if (_presenceHeartbeatPlayerId == playerId &&
+        _presenceHeartbeatTimer?.isActive == true) {
+      return;
+    }
+    _presenceHeartbeatTimer?.cancel();
+    _presenceHeartbeatPlayerId = playerId;
+    unawaited(_adminBroadcastService.sendPlayerPresenceHeartbeat(playerId));
+    _presenceHeartbeatTimer = Timer.periodic(const Duration(seconds: 20), (_) {
+      if (WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed ||
+          ref.read(authControllerProvider).user?.id != playerId) {
+        return;
+      }
+      unawaited(_adminBroadcastService.sendPlayerPresenceHeartbeat(playerId));
+    });
+  }
+
+  void _stopPresenceHeartbeat() {
+    _presenceHeartbeatTimer?.cancel();
+    _presenceHeartbeatTimer = null;
+    _presenceHeartbeatPlayerId = null;
   }
 
   @override
@@ -103,9 +130,12 @@ class _LudoWorldFreeAppState extends ConsumerState<LudoWorldFreeApp>
         unawaited(_adminBroadcastService.fetchActiveAnnouncements());
       } else {
         unawaited(_adminBroadcastService.connect(playerId));
+        _startPresenceHeartbeat(playerId);
       }
     } else if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.detached) {
+      _presenceHeartbeatTimer?.cancel();
+      _presenceHeartbeatTimer = null;
       unawaited(_adminBroadcastService.disconnect());
     }
   }
@@ -326,6 +356,7 @@ class _LudoWorldFreeAppState extends ConsumerState<LudoWorldFreeApp>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _stopPresenceHeartbeat();
     _marqueeTimer?.cancel();
     _marqueeEntry?.remove();
     _authSubscription?.close();

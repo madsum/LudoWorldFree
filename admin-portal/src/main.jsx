@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
   Activity, AlertTriangle, ArrowDownRight, ArrowUpRight, Bell, Check, CheckCheck,
@@ -74,6 +74,7 @@ function App(){
     return match&&(!search||`${f.playerName} ${f.playerId} ${f.message}`.toLowerCase().includes(search.toLowerCase()));
   }),[feedback,filter,search]);
   const updateFeedback=async(id,fields)=>{const row=await request(`/admin/feedback/${id}`,{method:'PATCH',body:JSON.stringify(fields)});setFeedback(xs=>xs.map(f=>f.id===id?row:f));setSelected(row);return row};
+  const loadFeedbackMessages=useCallback(id=>request(`/admin/feedback/${id}/messages`),[token]);
   const nav=[['Overview',LayoutDashboard],['Online Players',Users],['Broadcasts',Radio],['Feedback',MessageSquare]];
   if(!token)return <Login onSubmit={login} busy={busy} toast={toast}/>;
   return <div className="app-shell">
@@ -92,7 +93,7 @@ function App(){
         {page==='Overview'&&<Overview online={online} unread={unread} announcements={announcements} feedback={feedback} setPage={setPage} />}
         {page==='Online Players'&&<OnlinePlayersPage players={onlinePlayers} onlineCount={online} loadError={onlinePlayersError} selected={selectedOnlinePlayer} setSelected={setSelectedOnlinePlayer} refresh={()=>{setRefresh(x=>x+1)}} />}
         {page==='Broadcasts'&&<BroadcastPage announcements={announcements} form={form} updateForm={updateForm} applyTemplate={applyTemplate} submit={sendBroadcast} busy={busy} deactivate={toggleAnnouncement} resend={resend} />}
-        {page==='Feedback'&&<FeedbackPage feedback={feedbackFiltered} allCount={feedback.length} unreadCount={unread} filter={filter} setFilter={setFilter} search={search} setSearch={setSearch} selected={selected} setSelected={setSelected} update={updateFeedback} remove={async id=>{try{await request(`/admin/feedback/${id}`,{method:'DELETE'});setSelected(null);setRefresh(x=>x+1);notify('Feedback deleted')}catch(e){notify(e.message)}}}/>}
+        {page==='Feedback'&&<FeedbackPage feedback={feedbackFiltered} allCount={feedback.length} unreadCount={unread} filter={filter} setFilter={setFilter} search={search} setSearch={setSearch} selected={selected} setSelected={setSelected} update={updateFeedback} loadMessages={loadFeedbackMessages} remove={async id=>{try{await request(`/admin/feedback/${id}`,{method:'DELETE'});setSelected(null);setRefresh(x=>x+1);notify('Feedback deleted')}catch(e){notify(e.message)}}}/>}
       </div>
     </main>
     {toast&&<div className="toast"><Check size={16}/>{toast}</div>}
@@ -151,11 +152,56 @@ function BroadcastPage({announcements,form,updateForm,applyTemplate,submit,busy,
 }
 function GamePreview({form}){return <div className={`game-preview ${form.displayType==='marquee'?'marquee-preview':''}`}><div className="phone-status"><span>9:41</span><span>◉ ◉ ▰</span></div><div className="game-top"><div className="tiny-brand"><Gamepad2 size={13}/></div><b>LUDO WORLD <span>FREE</span></b><div className="coin-pill">◉ 4.8K</div></div><div className="game-body"><div className="game-emblem"><div className="board-grid"><i/><i/><i/><i/></div><span>✦</span></div><div className="game-label">CHOOSE YOUR GAME</div><div className="game-buttons"><span>ONLINE</span><span>TEAM UP</span><span>FRIENDS</span></div>{form.displayType==='popup'?<div className="mock-modal"><div className="modal-glow"/><div className="modal-category">{categoryIcon[form.category]} {form.category.toUpperCase()}</div><div className="modal-star">✦</div><h3>{form.title||'Your title goes here'}</h3><p>{form.message||'Your message will appear here for players.'}</p><button>GOT IT</button></div>:<div className="mock-marquee"><span>✦</span><b>{form.title||'Your title goes here'}</b><small>{form.message||'Your message will appear here for players.'}</small><span>›</span></div>}</div><div className="game-tabs"><span>⌂<small>HOME</small></span><span>▢<small>LIVE CHAT</small></span></div><div className="phone-home"/></div>}
 
-function FeedbackPage({feedback,allCount,unreadCount,filter,setFilter,search,setSearch,selected,setSelected,update,remove}){
+function FeedbackPage({feedback,allCount,unreadCount,filter,setFilter,search,setSearch,selected,setSelected,update,loadMessages,remove}){
  const tabs=['All','Unread','Bug Report','Feature Request','Resolved'];
- return <><div className="page-heading"><div><div className="eyebrow">PLAYER VOICE <span className="eyebrow-line"/></div><h1>Feedback inbox {allCount>0&&<span className="title-count">{allCount}</span>}</h1><p className="subheading">Listen to your community and make every game better.</p></div><button className="secondary-button" onClick={()=>setFilter('Unread')}><MessageSquare size={15}/> {allCount} total messages</button></div><div className={`feedback-layout ${selected?'has-selection':''}`}><div className="panel feedback-list-panel"><div className="feedback-toolbar"><div className="filter-tabs">{tabs.map(t=><button key={t} className={filter===t?'active':''} onClick={()=>setFilter(t)}>{t}{t==='Unread'&&<span>{unreadCount}</span>}</button>)}</div><div className="search-box"><Search size={15}/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search feedback..."/></div></div><div className="feedback-list">{feedback.map(f=><FeedbackRow key={f.id} item={f} selected={selected?.id===f.id} onClick={()=>{setSelected(f);if(f.status==='unread')update(f.id,{status:'read'}).catch(()=>{})}}/>)}{feedback.length===0&&<EmptyState icon={<MessageCircle/>} text="No feedback matches this filter."/>}</div><div className="list-footer">Showing <b>{feedback.length}</b> of <b>{allCount}</b> messages <span><button><ChevronLeft size={15}/></button><button><ChevronRight size={15}/></button></span></div></div>{selected&&<FeedbackDetail item={selected} close={()=>setSelected(null)} update={update} remove={remove}/>}</div></>
+ return <><div className="page-heading"><div><div className="eyebrow">PLAYER VOICE <span className="eyebrow-line"/></div><h1>Feedback inbox {allCount>0&&<span className="title-count">{allCount}</span>}</h1><p className="subheading">Listen to your community and make every game better.</p></div><button className="secondary-button" onClick={()=>setFilter('Unread')}><MessageSquare size={15}/> {allCount} total messages</button></div><div className={`feedback-layout ${selected?'has-selection':''}`}><div className="panel feedback-list-panel"><div className="feedback-toolbar"><div className="filter-tabs">{tabs.map(t=><button key={t} className={filter===t?'active':''} onClick={()=>setFilter(t)}>{t}{t==='Unread'&&<span>{unreadCount}</span>}</button>)}</div><div className="search-box"><Search size={15}/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search feedback..."/></div></div><div className="feedback-list">{feedback.map(f=><FeedbackRow key={f.id} item={f} selected={selected?.id===f.id} onClick={()=>{setSelected(f);if(f.status==='unread')update(f.id,{status:'read'}).catch(()=>{})}}/>)}{feedback.length===0&&<EmptyState icon={<MessageCircle/>} text="No feedback matches this filter."/>}</div><div className="list-footer">Showing <b>{feedback.length}</b> of <b>{allCount}</b> messages <span><button><ChevronLeft size={15}/></button><button><ChevronRight size={15}/></button></span></div></div>{selected&&<FeedbackDetail item={selected} close={()=>setSelected(null)} update={update} loadMessages={loadMessages} remove={remove}/>}</div></>
 }
 function FeedbackRow({item,selected,onClick}){return <button className={`feedback-row ${selected?'current':''}`} onClick={onClick}><div className={`avatar player-avatar ${item.platform==='iOS'?'ios-avatar':''}`}>{item.playerName.slice(0,1).toUpperCase()}</div><div className="feedback-row-main"><div className="feedback-meta"><b>{item.playerName}</b><span className={`platform-badge ${item.platform==='iOS'?'ios-badge':''}`}>{item.platform}</span><span className="player-id">ID {item.playerId}</span><time>{fmtDate(item.createdAt)}</time></div><div className="feedback-message">{item.message}</div><div className="feedback-submeta"><span className={`feedback-category ${item.category==='Bug Report'?'bug':item.category==='Feature Request'?'feature':item.category==='Payment/Coins'?'payment':''}`}>{item.category}</span><span>v{item.appVersion}</span>{item.status==='resolved'&&<span className="resolved-mini"><Check size={11}/> Resolved</span>}</div></div>{item.status==='unread'&&<span className="unread-dot"/>}</button>}
-function FeedbackDetail({item,close,update,remove}){const [note,setNote]=useState(item.adminNote||'');const [reply,setReply]=useState('');const [saving,setSaving]=useState(false);useEffect(()=>setNote(item.adminNote||''),[item.id,item.adminNote]);const saveNote=async()=>{setSaving(true);try{await update(item.id,{adminNote:note})}finally{setSaving(false)}};const sendReply=async()=>{if(!reply.trim())return;setSaving(true);try{await update(item.id,{reply});setReply('')}finally{setSaving(false)}};return <aside className="panel detail-panel"><div className="detail-head"><div><span className="detail-caption">MESSAGE DETAILS</span><button onClick={close} className="icon-button close-detail"><X size={17}/></button></div><div className="detail-profile"><div className={`avatar detail-avatar ${item.platform==='iOS'?'ios-avatar':''}`}>{item.playerName.slice(0,1).toUpperCase()}</div><div><h2>{item.playerName}</h2><span className="player-id">Player ID · {item.playerId}</span></div><span className={`platform-badge ${item.platform==='iOS'?'ios-badge':''}`}>{item.platform}</span></div></div><div className="detail-scroll"><div className="detail-meta-grid"><div><span>CATEGORY</span><b>{item.category}</b></div><div><span>APP VERSION</span><b>{item.appVersion}</b></div><div><span>RECEIVED</span><b>{fmtDate(item.createdAt)}</b></div><div><span>STATUS</span><b className={item.status==='resolved'?'green-text':''}>{item.status}</b></div></div><div className="message-bubble"><span>PLAYER MESSAGE</span><p>{item.message}</p></div>{item.reply&&<div className="reply-preview"><span>YOUR REPLY</span><p>{item.reply}</p></div>}<div className="reply-compose"><label className="field-label">Reply to player <small>sent live if player is connected</small></label><textarea rows="3" maxLength="500" value={reply} onChange={e=>setReply(e.target.value)} placeholder="Write a personal reply…"/><button className="primary-button" onClick={sendReply} disabled={saving||!reply.trim()}><Send size={14}/> Send reply</button></div><div className="note-compose"><label className="field-label">Internal note <small>only visible to your team</small></label><textarea rows="3" maxLength="2000" value={note} onChange={e=>setNote(e.target.value)} placeholder="Add context for your team…"/><button className="secondary-button save-note" onClick={saveNote} disabled={saving}><Check size={14}/> Save note</button></div></div><div className="detail-actions"><button className="delete-action" onClick={()=>remove(item.id)}><Trash2 size={14}/> Delete</button>{item.status!=='resolved'?<button className="resolve-button" onClick={()=>update(item.id,{status:'resolved'})}><CheckCheck size={15}/> Mark resolved</button>:<button className="resolve-button" onClick={()=>update(item.id,{status:'read'})}>Reopen feedback</button>}</div></aside>}
+function FeedbackDetail({item,close,update,loadMessages,remove}){
+ const [note,setNote]=useState(item.adminNote||'');
+ const [reply,setReply]=useState('');
+ const [messages,setMessages]=useState([]);
+ const [loadingMessages,setLoadingMessages]=useState(true);
+ const [saving,setSaving]=useState(false);
+ const knownMessageIds=useRef(null);
+ useEffect(()=>setNote(item.adminNote||''),[item.id,item.adminNote]);
+ useEffect(()=>{
+  let active=true;
+  setLoadingMessages(true);
+  setMessages([]);
+  knownMessageIds.current=null;
+  const refresh=async()=>{
+   try{
+    const rows=await loadMessages(item.id);
+    if(!active)return;
+    const ids=new Set(rows.map(message=>message.id));
+    const previous=knownMessageIds.current;
+    if(previous&&rows.some(message=>message.sender==='PLAYER'&&!previous.has(message.id))){
+     const sound=new Audio('/audio/new-msg.mp3');
+     sound.volume=0.65;
+     sound.play().catch(()=>{});
+    }
+    knownMessageIds.current=ids;
+    setMessages(rows);
+    setLoadingMessages(false);
+   }catch(error){if(active)setLoadingMessages(false)}
+  };
+  refresh();
+  const timer=setInterval(refresh,5000);
+  return()=>{active=false;clearInterval(timer)};
+ },[item.id,loadMessages]);
+ const saveNote=async()=>{setSaving(true);try{await update(item.id,{adminNote:note})}finally{setSaving(false)}};
+ const sendReply=async()=>{if(!reply.trim())return;setSaving(true);try{await update(item.id,{reply});setReply('');await loadMessages(item.id).then(setMessages)}finally{setSaving(false)}};
+ const fmtMessageTime=value=>{const time=Date.parse(value);return Number.isNaN(time)?'':new Intl.DateTimeFormat(undefined,{dateStyle:'medium',timeStyle:'short'}).format(time)};
+ return <aside className="panel detail-panel">
+  <div className="detail-head"><div><span className="detail-caption">MESSAGE DETAILS</span><button onClick={close} className="icon-button close-detail"><X size={17}/></button></div><div className="detail-profile"><div className={`avatar detail-avatar ${item.platform==='iOS'?'ios-avatar':''}`}>{item.playerName.slice(0,1).toUpperCase()}</div><div><h2>{item.playerName}</h2><span className="player-id">Player ID · {item.playerId}</span></div><span className={`platform-badge ${item.platform==='iOS'?'ios-badge':''}`}>{item.platform}</span></div></div>
+  <div className="detail-scroll"><div className="detail-meta-grid"><div><span>CATEGORY</span><b>{item.category}</b></div><div><span>APP VERSION</span><b>{item.appVersion}</b></div><div><span>RECEIVED</span><b>{fmtDate(item.createdAt)}</b></div><div><span>STATUS</span><b className={item.status==='resolved'?'green-text':''}>{item.status}</b></div></div>
+   <section className="feedback-thread"><div className="thread-title"><MessageCircle size={14}/> Conversation history</div>{loadingMessages?<div className="thread-empty">Loading messages…</div>:messages.length===0?<div className="thread-empty">No conversation messages yet.</div>:messages.map(message=><article key={message.id} className={`thread-message ${message.sender==='ADMIN'?'thread-admin':'thread-player'}`}><div className="thread-message-meta"><b>{message.sender==='ADMIN'?'Ludo Support':item.playerName}</b><time>{fmtMessageTime(message.createdAt)}</time></div><p>{message.message}</p></article>)}</section>
+   <div className="reply-compose"><label className="field-label">Reply to player <small>sent live to the game when connected</small></label><textarea rows="3" maxLength="500" value={reply} onChange={e=>setReply(e.target.value)} placeholder="Write a personal reply…"/><button className="primary-button" onClick={sendReply} disabled={saving||!reply.trim()}><Send size={14}/> Send reply</button></div>
+   <div className="note-compose"><label className="field-label">Internal note <small>only visible to your team</small></label><textarea rows="3" maxLength="2000" value={note} onChange={e=>setNote(e.target.value)} placeholder="Add context for your team…"/><button className="secondary-button save-note" onClick={saveNote} disabled={saving}><Check size={14}/> Save note</button></div>
+  </div>
+  <div className="detail-actions"><button className="delete-action" onClick={()=>remove(item.id)}><Trash2 size={14}/> Delete</button>{item.status!=='resolved'?<button className="resolve-button" onClick={()=>update(item.id,{status:'resolved'})}><CheckCheck size={15}/> Mark resolved</button>:<button className="resolve-button" onClick={()=>update(item.id,{status:'read'})}>Reopen feedback</button>}</div>
+ </aside>
+}
 
 createRoot(document.getElementById('root')).render(<App/>);

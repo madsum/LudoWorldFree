@@ -65,6 +65,79 @@ class AdminBroadcastService {
     await _fetchLatest();
   }
 
+  Future<void> sendPlayerPresenceHeartbeat(String playerId) async {
+    if (_disposed || AppConstants.gameClientKey.isEmpty || playerId.isEmpty) {
+      return;
+    }
+    try {
+      await _dio.post<void>(
+        'presence/heartbeat',
+        data: {'playerId': playerId},
+        options: Options(headers: {
+          'x-game-client-key': AppConstants.gameClientKey,
+        }),
+      );
+    } on DioException catch (error) {
+      debugPrint('[AdminPresence] Heartbeat failed: ' +
+          (error.response?.statusCode ?? error.message).toString());
+    } catch (error) {
+      debugPrint('[AdminPresence] Heartbeat failed: $error');
+    }
+  }
+
+  Future<List<Map<String, dynamic>>?> fetchFeedbackReplies(String playerId) async {
+    if (_disposed || AppConstants.gameClientKey.isEmpty || playerId.isEmpty) {
+      return null;
+    }
+    try {
+      final response = await _dio.get<List<dynamic>>(
+        'feedback/replies',
+        queryParameters: {'playerId': playerId},
+        options: Options(headers: {
+          'x-game-client-key': AppConstants.gameClientKey,
+        }),
+      );
+      return (response.data ?? const <dynamic>[])
+          .whereType<Map>()
+          .map((item) => Map<String, dynamic>.from(item))
+          .toList(growable: false);
+    } on DioException catch (error) {
+      debugPrint('[FeedbackReplies] Poll failed: ' +
+          (error.response?.statusCode ?? error.message).toString());
+      return null;
+    } catch (error) {
+      debugPrint('[FeedbackReplies] Poll failed: $error');
+      return null;
+    }
+  }
+
+  Future<bool> markFeedbackRepliesRead(
+    String playerId,
+    List<String> feedbackIds,
+  ) async {
+    if (_disposed || AppConstants.gameClientKey.isEmpty ||
+        playerId.isEmpty || feedbackIds.isEmpty) {
+      return false;
+    }
+    try {
+      await _dio.post<void>(
+        'feedback/replies/read',
+        data: {'playerId': playerId, 'feedbackIds': feedbackIds},
+        options: Options(headers: {
+          'x-game-client-key': AppConstants.gameClientKey,
+        }),
+      );
+      return true;
+    } on DioException catch (error) {
+      debugPrint('[FeedbackReplies] Mark read failed: ' +
+          (error.response?.statusCode ?? error.message).toString());
+      return false;
+    } catch (error) {
+      debugPrint('[FeedbackReplies] Mark read failed: $error');
+      return false;
+    }
+  }
+
   Future<void> disconnect() async {
     _reconnectTimer?.cancel();
     _reconnectTimer = null;
