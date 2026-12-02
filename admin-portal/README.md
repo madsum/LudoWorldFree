@@ -29,6 +29,7 @@ All `/api/v1/admin/**` routes except login require `Authorization: Bearer <JWT>`
 | --- | --- | --- |
 | `POST` | `/api/v1/admin/login` | Exchange username/password for an admin JWT |
 | `GET` | `/api/v1/admin/stats` | Current connected online player and feedback counts |
+| `GET` | `/api/v1/admin/online-players` | Distinct connected players with saved profile and connection details |
 | `GET` / `POST` | `/api/v1/admin/announcements` | List history or create and broadcast an announcement |
 | `PATCH` | `/api/v1/admin/announcements/{id}` | Deactivate an announcement |
 | `POST` | `/api/v1/admin/announcements/{id}/resend` | Resend a fresh 24-hour copy |

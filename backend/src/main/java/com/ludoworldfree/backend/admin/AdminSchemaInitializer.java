@@ -30,7 +30,13 @@ public class AdminSchemaInitializer implements ApplicationRunner {
                 + "created_at TIMESTAMP WITH TIME ZONE NOT NULL, updated_at TIMESTAMP WITH TIME ZONE NOT NULL)");
         jdbc.execute("CREATE TABLE IF NOT EXISTS ludo_admin_online_presence ("
                 + "session_id VARCHAR(160) PRIMARY KEY, player_id VARCHAR(128) NOT NULL, "
-                + "expires_at TIMESTAMP WITH TIME ZONE NOT NULL)");
+                + "expires_at TIMESTAMP WITH TIME ZONE NOT NULL, "
+                + "connected_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP, "
+                + "last_seen_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP)");
+        jdbc.execute("ALTER TABLE ludo_admin_online_presence ADD COLUMN IF NOT EXISTS "
+                + "connected_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP");
+        jdbc.execute("ALTER TABLE ludo_admin_online_presence ADD COLUMN IF NOT EXISTS "
+                + "last_seen_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP");
         jdbc.execute("CREATE INDEX IF NOT EXISTS idx_ludo_admin_announcements_active_expiry "
                 + "ON ludo_admin_announcements (active, expires_at)");
         jdbc.execute("CREATE INDEX IF NOT EXISTS idx_ludo_admin_feedback_inbox "

@@ -61,6 +61,8 @@ class _LudoWorldFreeAppState extends ConsumerState<LudoWorldFreeApp>
   final SecureStorageService _secureStorage = SecureStorageService();
   bool _receivedReferralLink = false;
   bool _adminAnnouncementDialogShowing = false;
+  OverlayEntry? _marqueeEntry;
+  Timer? _marqueeTimer;
   static const MethodChannel _referralChannel =
       MethodChannel('nl.iprosoft.ludo/referral');
 
@@ -148,23 +150,99 @@ class _LudoWorldFreeAppState extends ConsumerState<LudoWorldFreeApp>
     final title = announcement['title']?.toString() ?? 'Announcement';
     final message = announcement['message']?.toString() ?? '';
     final announcementId = announcement['id']?.toString();
+    if (announcement['displayType'] == 'marquee') {
+      final overlay = appNavigatorKey.currentState?.overlay;
+      if (overlay == null) {
+        debugPrint('[AdminBroadcast] Waiting for app overlay before showing marquee.');
+        _pendingAdminEvents.insert(0, event);
+        WidgetsBinding.instance.addPostFrameCallback((_) => _showNextAdminEvent());
+        return;
+      }
+      _marqueeTimer?.cancel();
+      _marqueeEntry?.remove();
+      late final OverlayEntry entry;
+      entry = OverlayEntry(
+        builder: (context) => Positioned(
+          top: 0,
+          left: 0,
+          right: 0,
+          child: SafeArea(
+            bottom: false,
+            child: Material(
+              color: Colors.transparent,
+              child: Container(
+                margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFFC928),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: Colors.white70, width: 1.5),
+                  boxShadow: const [
+                    BoxShadow(
+                      color: Colors.black54,
+                      blurRadius: 18,
+                      offset: Offset(0, 6),
+                    ),
+                  ],
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.campaign_rounded, color: Color(0xFF17213C)),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Color(0xFF17213C),
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          Text(
+                            message,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Color(0xFF17213C),
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Dismiss announcement',
+                      onPressed: _dismissMarquee,
+                      icon: const Icon(Icons.close, color: Color(0xFF17213C)),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      _marqueeEntry = entry;
+      overlay.insert(entry);
+      debugPrint('[AdminBroadcast] Displaying marquee announcement ' +
+          (announcementId ?? '(no id)'));
+      if (announcementId != null) {
+        unawaited(_adminBroadcastService.markAnnouncementShown(announcementId));
+      }
+      _adminAnnouncementDialogShowing = true;
+      _marqueeTimer = Timer(const Duration(seconds: 10), _dismissMarquee);
+      return;
+    }
     if (announcementId != null) {
       unawaited(_adminBroadcastService.markAnnouncementShown(announcementId));
     }
-    if (announcement['displayType'] == 'marquee') {
-      TopNotice.show(
-        context,
-        '$title · $message',
-        duration: const Duration(seconds: 8),
-      );
-      _adminAnnouncementDialogShowing = true;
-      Future<void>.delayed(const Duration(seconds: 8), () {
-        if (!mounted) return;
-        _adminAnnouncementDialogShowing = false;
-        _showNextAdminEvent();
-      });
-      return;
-    }
+    debugPrint('[AdminBroadcast] Displaying popup announcement ' +
+        (announcementId ?? '(no id)'));
     _adminAnnouncementDialogShowing = true;
     showDialog<void>(
       context: context,
@@ -183,6 +261,16 @@ class _LudoWorldFreeAppState extends ConsumerState<LudoWorldFreeApp>
       _adminAnnouncementDialogShowing = false;
       _showNextAdminEvent();
     });
+  }
+
+  void _dismissMarquee() {
+    _marqueeTimer?.cancel();
+    _marqueeTimer = null;
+    _marqueeEntry?.remove();
+    _marqueeEntry = null;
+    if (!mounted) return;
+    _adminAnnouncementDialogShowing = false;
+    _showNextAdminEvent();
   }
 
   Future<void> _captureInstallReferral() async {
@@ -238,6 +326,8 @@ class _LudoWorldFreeAppState extends ConsumerState<LudoWorldFreeApp>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _marqueeTimer?.cancel();
+    _marqueeEntry?.remove();
     _authSubscription?.close();
     _adminBroadcastSubscription?.cancel();
     unawaited(_adminBroadcastService.disconnect());

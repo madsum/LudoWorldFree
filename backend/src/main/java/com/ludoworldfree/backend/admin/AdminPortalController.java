@@ -9,6 +9,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -98,6 +99,56 @@ public class AdminPortalController {
         long unread = jdbc.queryForObject("SELECT COUNT(*) FROM ludo_admin_feedback WHERE status='unread'", Long.class);
         return Map.of("onlinePlayers", onlinePresence.onlinePlayerCount(),
                 "totalFeedback", stored, "unreadFeedback", unread);
+    }
+
+    @GetMapping("/admin/online-players")
+    public List<Map<String, Object>> onlinePlayers() {
+        return jdbc.query("""
+                SELECT presence.player_id AS player_id,
+                       COALESCE(profile.display_name, 'Unknown player') AS display_name,
+                       profile.avatar_url AS avatar_url,
+                       profile.country AS country,
+                       profile.country_flag AS country_flag,
+                       profile.auth_provider AS auth_provider,
+                       profile.preferred_game_type AS preferred_game_type,
+                       profile.most_played_game_type AS most_played_game_type,
+                       COALESCE(profile.classic_play_count, 0) +
+                       COALESCE(profile.quick_play_count, 0) +
+                       COALESCE(profile.team_up_play_count, 0) +
+                       COALESCE(profile.computer_play_count, 0) +
+                       COALESCE(profile.pass_n_play_play_count, 0) AS games_played,
+                       profile.created_at AS account_created_at,
+                       MIN(presence.connected_at) AS connected_at,
+                       MAX(presence.last_seen_at) AS last_seen_at,
+                       COUNT(*) AS connection_count
+                FROM ludo_admin_online_presence presence
+                LEFT JOIN player_profiles profile
+                  ON CAST(profile.user_id AS VARCHAR) = presence.player_id
+                WHERE presence.expires_at > CURRENT_TIMESTAMP
+                GROUP BY presence.player_id, profile.display_name, profile.avatar_url,
+                         profile.country, profile.country_flag, profile.auth_provider,
+                         profile.preferred_game_type, profile.most_played_game_type,
+                         profile.classic_play_count, profile.quick_play_count,
+                         profile.team_up_play_count, profile.computer_play_count,
+                         profile.pass_n_play_play_count, profile.created_at
+                ORDER BY MAX(presence.last_seen_at) DESC, display_name ASC
+                """, (rs, row) -> {
+            Map<String, Object> player = new LinkedHashMap<>();
+            player.put("playerId", rs.getString("player_id"));
+            player.put("displayName", rs.getString("display_name"));
+            player.put("avatarUrl", rs.getString("avatar_url"));
+            player.put("country", rs.getString("country"));
+            player.put("countryFlag", rs.getString("country_flag"));
+            player.put("authProvider", rs.getString("auth_provider"));
+            player.put("preferredGameType", rs.getString("preferred_game_type"));
+            player.put("mostPlayedGameType", rs.getString("most_played_game_type"));
+            player.put("gamesPlayed", rs.getLong("games_played"));
+            player.put("accountCreatedAt", timestampString(rs.getTimestamp("account_created_at")));
+            player.put("connectedAt", timestampString(rs.getTimestamp("connected_at")));
+            player.put("lastSeenAt", timestampString(rs.getTimestamp("last_seen_at")));
+            player.put("connectionCount", rs.getLong("connection_count"));
+            return player;
+        });
     }
 
     @GetMapping("/admin/announcements")
@@ -287,6 +338,9 @@ public class AdminPortalController {
 
     private int integer(Object value) {
         try { return Integer.parseInt(String.valueOf(value)); } catch (RuntimeException ignored) { return -1; }
+    }
+    private String timestampString(java.sql.Timestamp value) {
+        return value == null ? null : value.toInstant().toString();
     }
     private String clean(Object value) { return value == null ? "" : String.valueOf(value).trim(); }
     private String clientIp(HttpServletRequest request) {

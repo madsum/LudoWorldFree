@@ -23,9 +23,12 @@ public class AdminOnlinePresenceService {
     public void connected(String sessionId, String playerId) {
         String key = instancePrefix + sessionId;
         localConnections.put(key, playerId);
+        java.time.Instant now = java.time.Instant.now();
+        java.sql.Timestamp timestamp = java.sql.Timestamp.from(now);
         jdbc.update("DELETE FROM ludo_admin_online_presence WHERE session_id=?", key);
-        jdbc.update("INSERT INTO ludo_admin_online_presence (session_id,player_id,expires_at) VALUES (?,?,?)",
-                key, playerId, java.sql.Timestamp.from(java.time.Instant.now().plus(LEASE)));
+        jdbc.update("INSERT INTO ludo_admin_online_presence "
+                        + "(session_id,player_id,connected_at,last_seen_at,expires_at) VALUES (?,?,?,?,?)",
+                key, playerId, timestamp, timestamp, java.sql.Timestamp.from(now.plus(LEASE)));
     }
 
     public void disconnected(String sessionId) {
@@ -41,10 +44,13 @@ public class AdminOnlinePresenceService {
 
     @Scheduled(fixedDelay = 20_000)
     public void refreshLeases() {
-        java.sql.Timestamp expiresAt = java.sql.Timestamp.from(java.time.Instant.now().plus(LEASE));
+        java.time.Instant now = java.time.Instant.now();
+        java.sql.Timestamp lastSeenAt = java.sql.Timestamp.from(now);
+        java.sql.Timestamp expiresAt = java.sql.Timestamp.from(now.plus(LEASE));
         localConnections.forEach((sessionId, playerId) -> jdbc.update(
-                "UPDATE ludo_admin_online_presence SET expires_at=? WHERE session_id=? AND player_id=?",
-                expiresAt, sessionId, playerId));
+                "UPDATE ludo_admin_online_presence SET last_seen_at=?, expires_at=? "
+                        + "WHERE session_id=? AND player_id=?",
+                lastSeenAt, expiresAt, sessionId, playerId));
         jdbc.update("DELETE FROM ludo_admin_online_presence WHERE expires_at<=CURRENT_TIMESTAMP");
     }
 }
