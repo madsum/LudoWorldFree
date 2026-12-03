@@ -1801,320 +1801,395 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                     builder: (context, selectedIndex, _) => IndexedStack(
                       index: selectedIndex,
                       children: [
-                        SingleChildScrollView(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 12.0, vertical: 6.0),
-                          physics: const BouncingScrollPhysics(),
-                          child: Center(
-                            child: ConstrainedBox(
-                              constraints: BoxConstraints(
-                                maxWidth: isTablet ? 600 : double.infinity,
-                              ),
-                              child: Column(
-                                children: [
-                                  const LobbyCenterGraphic(),
-                                  const SizedBox(height: 12),
-                                  Row(
+                        LayoutBuilder(
+                          builder: (context, contentConstraints) {
+                            final scale = (contentConstraints.maxHeight / 540)
+                                .clamp(0.55, 1.0)
+                                .toDouble();
+                            final iconSize = 44 * scale;
+                            return Center(
+                              child: ConstrainedBox(
+                                constraints: BoxConstraints(
+                                  maxWidth: isTablet ? 600 : double.infinity,
+                                ),
+                                child: Padding(
+                                  padding: EdgeInsets.symmetric(
+                                    horizontal: 12 * scale,
+                                    vertical: 4 * scale,
+                                  ),
+                                  child: Column(
+                                    mainAxisAlignment:
+                                        MainAxisAlignment.spaceEvenly,
                                     children: [
-                                      Expanded(
-                                        child: LobbyGameCard(
-                                          title: 'ONLINE',
-                                          playerCount: '218,675',
-                                          cardType: LobbyCardType.online,
-                                          onTap: () {
-                                            final user = ref
-                                                .read(authControllerProvider)
-                                                .user;
-                                            ModeConfigDialog.show(
-                                              context,
-                                              title: 'Online Multiplayer',
-                                              isVsComputer: false,
-                                              isOnline: true,
-                                              playerName:
-                                                  user?.name ?? 'Player 1',
-                                              avatarUrl: user?.avatarUrl,
-                                              country: user?.country ?? 'World',
-                                              countryFlag:
-                                                  user?.countryFlag ?? '🌐',
-                                              coins: user?.coins ?? 0,
-                                              diamonds: user?.diamonds ?? 0,
-                                              onStartGame: (_, __) {},
-                                              onStartOnlineMatch: (playerCount,
-                                                  color, entryFee, gameMode) {
-                                                OnlineMatchmakingDialog.show(
-                                                  context,
-                                                  playerCount: playerCount,
-                                                  entryFee: entryFee,
-                                                  selectedColor: color,
-                                                  gameMode: gameMode,
-                                                  onMatchFound: (players,
-                                                      roomId,
-                                                      playerId,
-                                                      matchedGameMode) {
-                                                    final gameController =
-                                                        ref.read(
-                                                            gameControllerProvider
-                                                                .notifier);
-                                                    gameController
-                                                        .configureOnlineMatch(
-                                                      roomId: roomId,
-                                                      playerId: playerId,
-                                                      selectedColor: color,
-                                                      gameMode: matchedGameMode,
-                                                      requestDiceRoll: ref
-                                                          .read(
-                                                              webSocketServiceProvider)
-                                                          .requestDiceRoll,
-                                                    );
-                                                    gameController.startNewGame(
-                                                        players: players);
-                                                    context.push('/game');
+                                      LobbyCenterGraphic(size: 120 * scale),
+                                      SizedBox(
+                                        height: 108 * scale,
+                                        child: Row(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.stretch,
+                                          children: [
+                                            Expanded(
+                                              child: LobbyGameCard(
+                                                title: 'ONLINE',
+                                                playerCount: '218,675',
+                                                cardType: LobbyCardType.online,
+                                                iconSize: iconSize,
+                                                densityScale: scale,
+                                                onTap: () {
+                                                  final user = ref
+                                                      .read(
+                                                          authControllerProvider)
+                                                      .user;
+                                                  ModeConfigDialog.show(
+                                                    context,
+                                                    title: 'Online Multiplayer',
+                                                    isVsComputer: false,
+                                                    isOnline: true,
+                                                    playerName: user?.name ??
+                                                        'Player 1',
+                                                    avatarUrl: user?.avatarUrl,
+                                                    country: user?.country ??
+                                                        'World',
+                                                    countryFlag:
+                                                        user?.countryFlag ??
+                                                            '🌐',
+                                                    coins: user?.coins ?? 0,
+                                                    diamonds:
+                                                        user?.diamonds ?? 0,
+                                                    onStartGame: (_, __) {},
+                                                    onStartOnlineMatch:
+                                                        (playerCount,
+                                                            color,
+                                                            entryFee,
+                                                            gameMode) {
+                                                      OnlineMatchmakingDialog
+                                                          .show(
+                                                        context,
+                                                        playerCount:
+                                                            playerCount,
+                                                        entryFee: entryFee,
+                                                        selectedColor: color,
+                                                        gameMode: gameMode,
+                                                        onMatchFound: (players,
+                                                            roomId,
+                                                            playerId,
+                                                            matchedGameMode) {
+                                                          final gameController =
+                                                              ref.read(
+                                                                  gameControllerProvider
+                                                                      .notifier);
+                                                          gameController
+                                                              .configureOnlineMatch(
+                                                            roomId: roomId,
+                                                            playerId: playerId,
+                                                            selectedColor:
+                                                                color,
+                                                            gameMode:
+                                                                matchedGameMode,
+                                                            requestDiceRoll: ref
+                                                                .read(
+                                                                    webSocketServiceProvider)
+                                                                .requestDiceRoll,
+                                                          );
+                                                          gameController
+                                                              .startNewGame(
+                                                                  players:
+                                                                      players);
+                                                          context.push('/game');
+                                                        },
+                                                      );
+                                                    },
+                                                  );
+                                                },
+                                              ),
+                                            ),
+                                            const SizedBox(width: 6),
+                                            Expanded(
+                                              child: LobbyGameCard(
+                                                title: 'TEAM UP',
+                                                playerCount: '4,144',
+                                                cardType: LobbyCardType.teamUp,
+                                                iconSize: iconSize,
+                                                densityScale: scale,
+                                                onTap: () {
+                                                  _showComingSoonSnackBar(
+                                                      'Team Up 2v2');
+                                                },
+                                              ),
+                                            ),
+                                            const SizedBox(width: 6),
+                                            Expanded(
+                                              child: LobbyGameCard(
+                                                title: 'FRIENDS',
+                                                playerCount: '16,393',
+                                                cardType: LobbyCardType.friends,
+                                                iconSize: iconSize,
+                                                densityScale: scale,
+                                                onTap: () {
+                                                  _showFriendRoomFlow();
+                                                },
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      SizedBox(
+                                          height: 96 * scale,
+                                          child: Row(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.stretch,
+                                            children: [
+                                              Expanded(
+                                                child: LobbyGameCard(
+                                                  title: 'COMPUTER',
+                                                  cardType:
+                                                      LobbyCardType.computer,
+                                                  iconSize: iconSize,
+                                                  densityScale: scale,
+                                                  onTap: () {
+                                                    _launchGameMode(context,
+                                                        isVsComputer: true,
+                                                        title: 'Vs Computer');
                                                   },
-                                                );
-                                              },
-                                            );
-                                          },
-                                        ),
-                                      ),
-                                      const SizedBox(width: 6),
-                                      Expanded(
-                                        child: LobbyGameCard(
-                                          title: 'TEAM UP',
-                                          playerCount: '4,144',
-                                          cardType: LobbyCardType.teamUp,
-                                          onTap: () {
-                                            _showComingSoonSnackBar(
-                                                'Team Up 2v2');
-                                          },
-                                        ),
-                                      ),
-                                      const SizedBox(width: 6),
-                                      Expanded(
-                                        child: LobbyGameCard(
-                                          title: 'FRIENDS',
-                                          playerCount: '16,393',
-                                          cardType: LobbyCardType.friends,
-                                          onTap: () {
-                                            _showFriendRoomFlow();
-                                          },
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 10),
-                                  Row(
-                                    children: [
-                                      Expanded(
-                                        child: LobbyGameCard(
-                                          title: 'COMPUTER',
-                                          cardType: LobbyCardType.computer,
-                                          onTap: () {
-                                            _launchGameMode(context,
-                                                isVsComputer: true,
-                                                title: 'Vs Computer');
-                                          },
-                                        ),
-                                      ),
-                                      const SizedBox(width: 10),
-                                      Expanded(
-                                        child: LobbyGameCard(
-                                          title: 'PASS N PLAY',
-                                          cardType: LobbyCardType.passNPlay,
-                                          onTap: () {
-                                            _launchGameMode(context,
-                                                isVsComputer: false,
-                                                title: 'Pass & Play');
-                                          },
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 12),
-                                  GestureDetector(
-                                    onTap: () {
-                                      _shareReferralInvite();
-                                    },
-                                    child: Container(
-                                      height: 88,
-                                      padding: const EdgeInsets.symmetric(
-                                          horizontal: 10),
-                                      decoration: BoxDecoration(
-                                        gradient: const LinearGradient(
-                                          colors: [
-                                            Color(0xFF203F74),
-                                            Color(0xFF10264B)
-                                          ],
-                                        ),
-                                        borderRadius: BorderRadius.circular(16),
-                                        border: Border.all(
-                                            color: AppColors.gold, width: 1.5),
-                                        boxShadow: const [
-                                          BoxShadow(
-                                              color: Color(0x553FC9F5),
-                                              blurRadius: 10),
-                                        ],
-                                      ),
-                                      child: Row(
-                                        children: [
-                                          ClipRRect(
-                                            borderRadius:
-                                                BorderRadius.circular(11),
-                                            child: Image.asset(
-                                              'assets/images/referral_icon.webp',
-                                              width: 98,
-                                              height: 68,
-                                              fit: BoxFit.cover,
-                                            ),
-                                          ),
-                                          const SizedBox(width: 12),
-                                          Expanded(
-                                            child: Column(
-                                              mainAxisAlignment:
-                                                  MainAxisAlignment.center,
-                                              crossAxisAlignment:
-                                                  CrossAxisAlignment.start,
-                                              children: [
-                                                Text(
-                                                  'INVITE FRIENDS & EARN',
-                                                  maxLines: 1,
-                                                  overflow:
-                                                      TextOverflow.ellipsis,
-                                                  style: GoogleFonts.poppins(
-                                                    color: Colors.white,
-                                                    fontSize: 12,
-                                                    fontWeight: FontWeight.w800,
-                                                  ),
                                                 ),
-                                                Text(
-                                                  '10,000 gold for you · 1,000 for them',
-                                                  maxLines: 1,
-                                                  overflow:
-                                                      TextOverflow.ellipsis,
-                                                  style: GoogleFonts.poppins(
-                                                    color:
-                                                        const Color(0xFFFFD95A),
-                                                    fontSize: 10,
-                                                    fontWeight: FontWeight.w700,
-                                                  ),
+                                              ),
+                                              const SizedBox(width: 10),
+                                              Expanded(
+                                                child: LobbyGameCard(
+                                                  title: 'PASS N PLAY',
+                                                  cardType:
+                                                      LobbyCardType.passNPlay,
+                                                  iconSize: iconSize,
+                                                  densityScale: scale,
+                                                  onTap: () {
+                                                    _launchGameMode(context,
+                                                        isVsComputer: false,
+                                                        title: 'Pass & Play');
+                                                  },
                                                 ),
+                                              ),
+                                            ],
+                                          )),
+                                      GestureDetector(
+                                        onTap: () {
+                                          _shareReferralInvite();
+                                        },
+                                        child: Container(
+                                          height: 78 * scale,
+                                          padding: EdgeInsets.symmetric(
+                                              horizontal: 10 * scale),
+                                          decoration: BoxDecoration(
+                                            gradient: const LinearGradient(
+                                              colors: [
+                                                Color(0xFF203F74),
+                                                Color(0xFF10264B)
                                               ],
                                             ),
+                                            borderRadius: BorderRadius.circular(
+                                                16 * scale),
+                                            border: Border.all(
+                                                color: AppColors.gold,
+                                                width: 1.5 * scale),
+                                            boxShadow: const [
+                                              BoxShadow(
+                                                  color: Color(0x553FC9F5),
+                                                  blurRadius: 10),
+                                            ],
                                           ),
-                                          const Icon(Icons.share_rounded,
-                                              color: AppColors.gold, size: 22),
-                                          const SizedBox(width: 4),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(height: 12),
-                                  GestureDetector(
-                                    onTap: () {
-                                      _watchAdAndEarnGold(context);
-                                    },
-                                    child: Container(
-                                      padding: const EdgeInsets.symmetric(
-                                          horizontal: 14, vertical: 12),
-                                      decoration: BoxDecoration(
-                                        gradient: const LinearGradient(
-                                          colors: [
-                                            Color(0xFFFFEA00),
-                                            Color(0xFFFF8F00),
-                                            Color(0xFFB76E00)
-                                          ],
-                                          begin: Alignment.topLeft,
-                                          end: Alignment.bottomRight,
-                                        ),
-                                        borderRadius: BorderRadius.circular(16),
-                                        border: Border.all(
-                                            color: Colors.white, width: 2),
-                                        boxShadow: const [
-                                          BoxShadow(
-                                            color: Color(0xFFFF8F00),
-                                            blurRadius: 10,
-                                            offset: Offset(0, 4),
-                                          ),
-                                        ],
-                                      ),
-                                      child: Row(
-                                        children: [
-                                          Container(
-                                            padding: const EdgeInsets.all(8),
-                                            decoration: const BoxDecoration(
-                                              color: Colors.black38,
-                                              shape: BoxShape.circle,
-                                            ),
-                                            child: const Icon(
-                                              Icons.ondemand_video_rounded,
-                                              color: Colors.white,
-                                              size: 26,
-                                            ),
-                                          ),
-                                          const SizedBox(width: 12),
-                                          Expanded(
-                                            child: Column(
-                                              crossAxisAlignment:
-                                                  CrossAxisAlignment.start,
-                                              children: [
-                                                Text(
-                                                  'WATCH AD & EARN GOLD',
-                                                  style: GoogleFonts.poppins(
-                                                    fontSize: 13,
-                                                    fontWeight: FontWeight.w900,
-                                                    color: Colors.black87,
-                                                    letterSpacing: 0.5,
-                                                  ),
+                                          child: Row(
+                                            children: [
+                                              ClipRRect(
+                                                borderRadius:
+                                                    BorderRadius.circular(
+                                                        11 * scale),
+                                                child: Image.asset(
+                                                  'assets/images/referral_icon.webp',
+                                                  width: 98 * scale,
+                                                  height: 68 * scale,
+                                                  cacheWidth:
+                                                      (196 * scale).round(),
+                                                  cacheHeight:
+                                                      (136 * scale).round(),
+                                                  fit: BoxFit.cover,
                                                 ),
-                                                Text(
-                                                  'Watch a short video to claim free gold!',
-                                                  style: GoogleFonts.poppins(
-                                                    fontSize: 10.5,
-                                                    fontWeight: FontWeight.w600,
-                                                    color: Colors.black87,
-                                                  ),
+                                              ),
+                                              SizedBox(width: 12 * scale),
+                                              Expanded(
+                                                child: Column(
+                                                  mainAxisAlignment:
+                                                      MainAxisAlignment.center,
+                                                  crossAxisAlignment:
+                                                      CrossAxisAlignment.start,
+                                                  children: [
+                                                    Text(
+                                                      'INVITE FRIENDS & EARN',
+                                                      maxLines: 1,
+                                                      overflow:
+                                                          TextOverflow.ellipsis,
+                                                      style:
+                                                          GoogleFonts.poppins(
+                                                        color: Colors.white,
+                                                        fontSize: 12 * scale,
+                                                        fontWeight:
+                                                            FontWeight.w800,
+                                                      ),
+                                                    ),
+                                                    Text(
+                                                      '10,000 gold for you · 1,000 for them',
+                                                      maxLines: 1,
+                                                      overflow:
+                                                          TextOverflow.ellipsis,
+                                                      style:
+                                                          GoogleFonts.poppins(
+                                                        color: const Color(
+                                                            0xFFFFD95A),
+                                                        fontSize: 10 * scale,
+                                                        fontWeight:
+                                                            FontWeight.w700,
+                                                      ),
+                                                    ),
+                                                  ],
                                                 ),
-                                              ],
-                                            ),
-                                          ),
-                                          Container(
-                                            padding: const EdgeInsets.symmetric(
-                                                horizontal: 10, vertical: 6),
-                                            decoration: BoxDecoration(
-                                              color: Colors.black87,
-                                              borderRadius:
-                                                  BorderRadius.circular(12),
-                                              border: Border.all(
+                                              ),
+                                              Icon(Icons.share_rounded,
                                                   color: AppColors.gold,
-                                                  width: 1.2),
+                                                  size: 22 * scale),
+                                              SizedBox(width: 4 * scale),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                      SizedBox(
+                                        height: 86 * scale,
+                                        child: GestureDetector(
+                                          onTap: () {
+                                            _watchAdAndEarnGold(context);
+                                          },
+                                          child: Container(
+                                            padding: EdgeInsets.symmetric(
+                                                horizontal: 14 * scale,
+                                                vertical: 8 * scale),
+                                            decoration: BoxDecoration(
+                                              gradient: const LinearGradient(
+                                                colors: [
+                                                  Color(0xFFFFEA00),
+                                                  Color(0xFFFF8F00),
+                                                  Color(0xFFB76E00)
+                                                ],
+                                                begin: Alignment.topLeft,
+                                                end: Alignment.bottomRight,
+                                              ),
+                                              borderRadius:
+                                                  BorderRadius.circular(
+                                                      16 * scale),
+                                              border: Border.all(
+                                                  color: Colors.white,
+                                                  width: 2 * scale),
+                                              boxShadow: [
+                                                BoxShadow(
+                                                  color: Color(0xFFFF8F00),
+                                                  blurRadius: 10 * scale,
+                                                  offset: Offset(0, 4 * scale),
+                                                ),
+                                              ],
                                             ),
                                             child: Row(
                                               children: [
-                                                const Icon(
+                                                Container(
+                                                  padding:
+                                                      EdgeInsets.all(8 * scale),
+                                                  decoration:
+                                                      const BoxDecoration(
+                                                    color: Colors.black38,
+                                                    shape: BoxShape.circle,
+                                                  ),
+                                                  child: Icon(
                                                     Icons
-                                                        .monetization_on_rounded,
-                                                    color: AppColors.coinGold,
-                                                    size: 16),
-                                                const SizedBox(width: 4),
-                                                Text(
-                                                  '+${AdConfig.adRewardGoldAmount}',
-                                                  style: GoogleFonts.poppins(
-                                                    fontSize: 12,
-                                                    fontWeight: FontWeight.w900,
-                                                    color: AppColors.gold,
+                                                        .ondemand_video_rounded,
+                                                    color: Colors.white,
+                                                    size: 26 * scale,
+                                                  ),
+                                                ),
+                                                SizedBox(width: 12 * scale),
+                                                Expanded(
+                                                  child: Column(
+                                                    crossAxisAlignment:
+                                                        CrossAxisAlignment
+                                                            .start,
+                                                    children: [
+                                                      Text(
+                                                        'WATCH AD & EARN GOLD',
+                                                        style:
+                                                            GoogleFonts.poppins(
+                                                          fontSize: 13 * scale,
+                                                          fontWeight:
+                                                              FontWeight.w900,
+                                                          color: Colors.black87,
+                                                          letterSpacing:
+                                                              0.5 * scale,
+                                                        ),
+                                                      ),
+                                                      Text(
+                                                        'Watch a short video to claim free gold!',
+                                                        style:
+                                                            GoogleFonts.poppins(
+                                                          fontSize:
+                                                              10.5 * scale,
+                                                          fontWeight:
+                                                              FontWeight.w600,
+                                                          color: Colors.black87,
+                                                        ),
+                                                      ),
+                                                    ],
+                                                  ),
+                                                ),
+                                                Container(
+                                                  padding: EdgeInsets.symmetric(
+                                                      horizontal: 10 * scale,
+                                                      vertical: 6 * scale),
+                                                  decoration: BoxDecoration(
+                                                    color: Colors.black87,
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                            12 * scale),
+                                                    border: Border.all(
+                                                        color: AppColors.gold,
+                                                        width: 1.2 * scale),
+                                                  ),
+                                                  child: Row(
+                                                    children: [
+                                                      Icon(
+                                                          Icons
+                                                              .monetization_on_rounded,
+                                                          color: AppColors
+                                                              .coinGold,
+                                                          size: 16 * scale),
+                                                      SizedBox(
+                                                          width: 4 * scale),
+                                                      Text(
+                                                        '+${AdConfig.adRewardGoldAmount}',
+                                                        style:
+                                                            GoogleFonts.poppins(
+                                                          fontSize: 12 * scale,
+                                                          fontWeight:
+                                                              FontWeight.w900,
+                                                          color: AppColors.gold,
+                                                        ),
+                                                      ),
+                                                    ],
                                                   ),
                                                 ),
                                               ],
                                             ),
                                           ),
-                                        ],
+                                        ),
                                       ),
-                                    ),
+                                    ],
                                   ),
-                                  const SizedBox(height: 10),
-                                ],
+                                ),
                               ),
-                            ),
-                          ),
+                            );
+                          },
                         ),
                         const LiveChatPage(),
                       ],

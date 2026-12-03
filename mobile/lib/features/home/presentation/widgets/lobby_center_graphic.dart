@@ -3,12 +3,14 @@ import '../../../../core/constants/app_assets.dart';
 import '../../../../core/constants/app_colors.dart';
 
 class LobbyCenterGraphic extends StatelessWidget {
-  const LobbyCenterGraphic({super.key});
+  const LobbyCenterGraphic({super.key, this.size = 140});
+
+  final double size;
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      margin: const EdgeInsets.symmetric(vertical: 12),
+      margin: EdgeInsets.symmetric(vertical: size * 0.04),
       decoration: BoxDecoration(
         shape: BoxShape.circle,
         color: AppColors.royalBlue.withValues(alpha: 0.2),
@@ -24,8 +26,10 @@ class LobbyCenterGraphic extends StatelessWidget {
       child: ClipOval(
         child: Image.asset(
           AppAssets.logoPng,
-          width: 170,
-          height: 170,
+          width: size,
+          height: size,
+          cacheWidth: (size * 2).round(),
+          cacheHeight: (size * 2).round(),
           fit: BoxFit.cover,
           errorBuilder: (context, error, stackTrace) => const Icon(
             Icons.casino_rounded,

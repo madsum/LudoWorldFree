@@ -15,6 +15,8 @@ class LobbyGameCard extends StatelessWidget {
   final String? playerCount;
   final LobbyCardType cardType;
   final VoidCallback onTap;
+  final double iconSize;
+  final double densityScale;
 
   const LobbyGameCard({
     super.key,
@@ -22,6 +24,8 @@ class LobbyGameCard extends StatelessWidget {
     this.playerCount,
     required this.cardType,
     required this.onTap,
+    this.iconSize = 48,
+    this.densityScale = 1,
   });
 
   Widget _buildCardTopGraphic() {
@@ -37,10 +41,10 @@ class LobbyGameCard extends StatelessWidget {
       borderRadius: BorderRadius.circular(10),
       child: Image.asset(
         imagePath,
-        width: 66,
-        height: 66,
-        cacheWidth: 256,
-        cacheHeight: 256,
+        width: iconSize,
+        height: iconSize,
+        cacheWidth: (iconSize * 2).round(),
+        cacheHeight: (iconSize * 2).round(),
         fit: BoxFit.contain,
         filterQuality: FilterQuality.medium,
         excludeFromSemantics: true,
@@ -62,26 +66,32 @@ class LobbyGameCard extends StatelessWidget {
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
         ),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFF00E5FF), width: 2.5),
-        boxShadow: const [
+        borderRadius: BorderRadius.circular(16 * densityScale),
+        border: Border.all(
+          color: const Color(0xFF00E5FF),
+          width: 2.5 * densityScale,
+        ),
+        boxShadow: [
           BoxShadow(
             color: Color(0xFF00838F),
-            blurRadius: 8,
-            offset: Offset(0, 4),
+            blurRadius: 8 * densityScale,
+            offset: Offset(0, 4 * densityScale),
           ),
         ],
       ),
       child: Material(
         color: Colors.transparent,
         child: InkWell(
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(14 * densityScale),
           onTap: () {
             MenuClickSound.play(context);
             onTap();
           },
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+            padding: EdgeInsets.symmetric(
+              horizontal: 4 * densityScale,
+              vertical: 6 * densityScale,
+            ),
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               mainAxisSize: MainAxisSize.min,
@@ -89,7 +99,7 @@ class LobbyGameCard extends StatelessWidget {
                 // Top Graphic
                 _buildCardTopGraphic(),
 
-                const SizedBox(height: 6),
+                SizedBox(height: 5 * densityScale),
 
                 // Main Title Text
                 FittedBox(
@@ -97,10 +107,10 @@ class LobbyGameCard extends StatelessWidget {
                   child: Text(
                     title.toUpperCase(),
                     style: GoogleFonts.poppins(
-                      fontSize: 15,
+                      fontSize: 15 * densityScale,
                       fontWeight: FontWeight.w900,
                       color: Colors.white,
-                      letterSpacing: 0.8,
+                      letterSpacing: 0.8 * densityScale,
                       shadows: const [
                         Shadow(
                             color: Colors.black87,
@@ -118,25 +128,25 @@ class LobbyGameCard extends StatelessWidget {
 
                 // Live Player Count Badge
                 if (playerCount != null) ...[
-                  const SizedBox(height: 4),
+                  SizedBox(height: 3 * densityScale),
                   FittedBox(
                     fit: BoxFit.scaleDown,
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Container(
-                          width: 6,
-                          height: 6,
+                          width: 6 * densityScale,
+                          height: 6 * densityScale,
                           decoration: const BoxDecoration(
                             color: Color(0xFF00E676),
                             shape: BoxShape.circle,
                           ),
                         ),
-                        const SizedBox(width: 3),
+                        SizedBox(width: 3 * densityScale),
                         Text(
                           'Players: $playerCount',
                           style: GoogleFonts.poppins(
-                            fontSize: 9.5,
+                            fontSize: 9.5 * densityScale,
                             fontWeight: FontWeight.w900,
                             color: const Color(0xFF0D1B3E),
                           ),
