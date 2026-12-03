@@ -25,74 +25,27 @@ class LobbyGameCard extends StatelessWidget {
   });
 
   Widget _buildCardTopGraphic() {
-    switch (cardType) {
-      case LobbyCardType.online:
-        return Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            const Icon(Icons.phone_android_rounded, color: Color(0xFFFFD700), size: 18),
-            const SizedBox(width: 2),
-            Container(
-              padding: const EdgeInsets.all(4),
-              decoration: const BoxDecoration(
-                color: Color(0xFF00E5FF),
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(Icons.public_rounded, color: Colors.white, size: 22),
-            ),
-            const SizedBox(width: 2),
-            const Icon(Icons.phone_android_rounded, color: Color(0xFFFFD700), size: 18),
-          ],
-        );
-      case LobbyCardType.teamUp:
-        return Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            const Icon(Icons.location_on_rounded, color: Color(0xFF00E5FF), size: 16),
-            const SizedBox(width: 2),
-            const Icon(Icons.gavel_rounded, color: Color(0xFFFFD700), size: 24), // Sword
-            const SizedBox(width: 2),
-            const Icon(Icons.location_on_rounded, color: Color(0xFFFF1744), size: 16),
-          ],
-        );
-      case LobbyCardType.friends:
-        return Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            const Icon(Icons.phone_android_rounded, color: Color(0xFFFFD700), size: 18),
-            const SizedBox(width: 2),
-            const Icon(Icons.favorite_rounded, color: Color(0xFFFF1744), size: 24),
-            const SizedBox(width: 2),
-            const Icon(Icons.phone_android_rounded, color: Color(0xFFFFD700), size: 18),
-          ],
-        );
-      case LobbyCardType.computer:
-        return Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-          decoration: BoxDecoration(
-            color: const Color(0xFFFFEA00),
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: Colors.black26, width: 1.5),
-          ),
-          child: Text(
-            'VS',
-            style: GoogleFonts.poppins(
-              fontSize: 16,
-              fontWeight: FontWeight.w900,
-              color: Colors.black87,
-            ),
-          ),
-        );
-      case LobbyCardType.passNPlay:
-        return const Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(Icons.person_rounded, color: Color(0xFFFFD700), size: 22),
-            Icon(Icons.square_rounded, color: Colors.white, size: 18),
-            Icon(Icons.person_rounded, color: Color(0xFFFFD700), size: 22),
-          ],
-        );
-    }
+    final imagePath = switch (cardType) {
+      LobbyCardType.online => 'assets/images/online-game.webp',
+      LobbyCardType.teamUp => 'assets/images/team-up.webp',
+      LobbyCardType.friends => 'assets/images/friends-n-family.webp',
+      LobbyCardType.computer => 'assets/images/vs-computer.webp',
+      LobbyCardType.passNPlay => 'assets/images/pass-n-play.webp',
+    };
+
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(10),
+      child: Image.asset(
+        imagePath,
+        width: 66,
+        height: 66,
+        cacheWidth: 256,
+        cacheHeight: 256,
+        fit: BoxFit.contain,
+        filterQuality: FilterQuality.medium,
+        excludeFromSemantics: true,
+      ),
+    );
   }
 
   @override
@@ -149,8 +102,14 @@ class LobbyGameCard extends StatelessWidget {
                       color: Colors.white,
                       letterSpacing: 0.8,
                       shadows: const [
-                        Shadow(color: Colors.black87, blurRadius: 4, offset: Offset(0, 2)),
-                        Shadow(color: Color(0xFF1565C0), blurRadius: 2, offset: Offset(0, 1)),
+                        Shadow(
+                            color: Colors.black87,
+                            blurRadius: 4,
+                            offset: Offset(0, 2)),
+                        Shadow(
+                            color: Color(0xFF1565C0),
+                            blurRadius: 2,
+                            offset: Offset(0, 1)),
                       ],
                     ),
                     textAlign: TextAlign.center,

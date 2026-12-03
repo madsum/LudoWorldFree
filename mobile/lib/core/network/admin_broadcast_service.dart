@@ -19,18 +19,29 @@ final adminBroadcastServiceProvider = Provider<AdminBroadcastService>((ref) {
 
 /// Persistent admin announcements and feedback replies for the game client.
 class AdminBroadcastService {
-  AdminBroadcastService(this._storage, {Dio? dio, String? gameClientKey})
-      : _dio = dio ??
+  AdminBroadcastService(
+    this._storage, {
+    Dio? dio,
+    String? apiBaseUrl,
+    String? gameClientKey,
+  })  : _dio = dio ??
             Dio(BaseOptions(
-              baseUrl: AppConstants.defaultApiBaseUrl,
               connectTimeout: const Duration(seconds: 10),
               receiveTimeout: const Duration(seconds: 10),
             )),
-        _gameClientKey = gameClientKey ?? AppConstants.gameClientKey;
+        _gameClientKey = gameClientKey ?? AppConstants.gameClientKey {
+    final baseUrl = apiBaseUrl ?? _dio.options.baseUrl;
+    _dio.options.baseUrl = _normalizeApiBaseUrl(
+      baseUrl.isEmpty ? AppConstants.defaultApiBaseUrl : baseUrl,
+    );
+  }
 
   final SecureStorageService _storage;
   final Dio _dio;
   final String _gameClientKey;
+
+  static String _normalizeApiBaseUrl(String baseUrl) =>
+      baseUrl.endsWith('/') ? baseUrl : '$baseUrl/';
   final StreamController<Map<String, dynamic>> _events =
       StreamController<Map<String, dynamic>>.broadcast();
   final List<Map<String, dynamic>> _announcementMailbox =

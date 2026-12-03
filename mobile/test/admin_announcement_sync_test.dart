@@ -36,6 +36,15 @@ void main() {
       final subscription = service.events.listen(events.add);
 
       expect(await service.syncAnnouncements('player-1'), 3);
+      expect(
+        adapter.requests.first.uri.path,
+        '/api/v1/announcements/mailbox/sync',
+      );
+      await service.sendPlayerPresenceHeartbeat('player-1');
+      expect(
+        adapter.requests.last.uri.path,
+        '/api/v1/presence/heartbeat',
+      );
       expect(await service.loadAnnouncementMailbox('player-1'), hasLength(3));
       expect(await storage.getAdminAnnouncementCursor('player-1'), 3);
       expect(await service.syncAnnouncements('player-1'), 0);
@@ -170,7 +179,7 @@ AdminBroadcastService _service(
   MemoryAnnouncementStorage storage,
   MailboxAdapter adapter,
 ) {
-  final dio = Dio(BaseOptions(baseUrl: 'https://example.test/api/v1/'))
+  final dio = Dio(BaseOptions(baseUrl: 'https://example.test/api/v1'))
     ..httpClientAdapter = adapter;
   return AdminBroadcastService(storage, dio: dio, gameClientKey: 'test-key');
 }
