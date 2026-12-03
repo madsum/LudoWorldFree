@@ -16,28 +16,12 @@ class SplashScreen extends ConsumerStatefulWidget {
   ConsumerState<SplashScreen> createState() => _SplashScreenState();
 }
 
-class _SplashScreenState extends ConsumerState<SplashScreen>
-    with SingleTickerProviderStateMixin {
-  late AnimationController _fadeController;
-  late Animation<double> _fadeAnimation;
+class _SplashScreenState extends ConsumerState<SplashScreen> {
   Timer? _navigationTimer;
 
   @override
   void initState() {
     super.initState();
-
-    // Fade-in animation (800ms)
-    _fadeController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 800),
-    );
-
-    _fadeAnimation = CurvedAnimation(
-      parent: _fadeController,
-      curve: Curves.easeIn,
-    );
-
-    _fadeController.forward();
 
     // Keep the splash visible briefly, then route based on the restored session.
     _navigationTimer = Timer(const Duration(seconds: 2), _routeFromSession);
@@ -56,24 +40,23 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
   @override
   void dispose() {
     _navigationTimer?.cancel();
-    _fadeController.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     ref.watch(authControllerProvider);
+    final size = MediaQuery.sizeOf(context);
+    final isTablet = size.shortestSide >= 600;
     return Scaffold(
-      backgroundColor: AppColors.bgDark,
-      body: FadeTransition(
-        opacity: _fadeAnimation,
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
+      backgroundColor: const Color(0xFF17395E),
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
             // Full-screen Splash Image maintaining aspect ratio without stretching
             Image.asset(
               AppAssets.splashImage,
-              fit: BoxFit.cover,
+              fit: isTablet ? BoxFit.contain : BoxFit.cover,
               alignment: Alignment.center,
               errorBuilder: (context, error, stackTrace) {
                 return Container(
@@ -122,8 +105,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
                 ),
               ),
             ),
-          ],
-        ),
+        ],
       ),
     );
   }
