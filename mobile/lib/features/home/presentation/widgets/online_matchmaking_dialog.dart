@@ -89,7 +89,7 @@ class _OnlineMatchmakingDialogState
 
   Timer? _countdownTimer;
   Timer? _pollingTimer;
-  int get _searchTimeoutSeconds => 180;
+  int get _searchTimeoutSeconds => 60;
   late int _secondsRemaining = _searchTimeoutSeconds;
   int _selectedEntryFee = 250;
   late GameMode _selectedGameMode = widget.gameMode;
@@ -492,8 +492,8 @@ class _OnlineMatchmakingDialogState
     }
     if (statusCode == null || statusCode >= 500) {
       if (mounted) {
-        setState(() => _queueNotice =
-            'MATCHMAKING SERVER IS TEMPORARILY UNAVAILABLE...');
+        setState(() =>
+            _queueNotice = 'MATCHMAKING SERVER IS TEMPORARILY UNAVAILABLE...');
       }
       return;
     }
@@ -789,13 +789,14 @@ class _OnlineMatchmakingDialogState
                       Row(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          Icon(
-                            Icons.workspace_premium_rounded,
-                            color: AppColors.gold,
-                            size: 32,
-                            shadows: const [
-                              Shadow(color: Colors.black, blurRadius: 8),
-                            ],
+                          Image.asset(
+                            'assets/images/ludo_logo_circle.png',
+                            width: 36,
+                            height: 36,
+                            cacheWidth: 128,
+                            cacheHeight: 128,
+                            fit: BoxFit.contain,
+                            semanticLabel: 'Ludo World Free logo',
                           ),
                           const SizedBox(width: 8),
                           Text(
@@ -1159,13 +1160,40 @@ class _OnlineMatchmakingDialogState
                         child: IconButton(
                           onPressed: () =>
                               audio.setMusicEnabled(!audio.musicEnabled),
-                          tooltip:
-                              audio.musicEnabled ? 'Mute music' : 'Enable music',
-                          icon: Icon(
-                            audio.musicEnabled
-                                ? Icons.music_note_rounded
-                                : Icons.music_off_rounded,
-                            color: const Color(0xFFFFD54F),
+                          tooltip: audio.musicEnabled
+                              ? 'Mute music'
+                              : 'Enable music',
+                          icon: Stack(
+                            alignment: Alignment.center,
+                            children: [
+                              const Icon(
+                                Icons.music_note_rounded,
+                                color: Colors.black87,
+                                size: 23,
+                              ),
+                              Container(
+                                width: 31,
+                                height: 31,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                    color: Colors.black87,
+                                    width: 2.6,
+                                  ),
+                                ),
+                              ),
+                              Transform.rotate(
+                                angle: -math.pi / 4,
+                                child: Container(
+                                  width: 36,
+                                  height: 3.4,
+                                  decoration: BoxDecoration(
+                                    color: Colors.black87,
+                                    borderRadius: BorderRadius.circular(4),
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ),
@@ -1174,8 +1202,8 @@ class _OnlineMatchmakingDialogState
                         color: const Color(0xFFFFC107),
                         shape: const CircleBorder(),
                         child: IconButton(
-                          onPressed: () => unawaited(
-                              MusicVolumeSheet.show(context, audio)),
+                          onPressed: () =>
+                              unawaited(MusicVolumeSheet.show(context, audio)),
                           tooltip: 'Music volume',
                           icon: Image.asset(
                             'assets/images/sound-control.webp',

@@ -51,9 +51,8 @@ public class MatchmakingService {
     private static final Logger log = LoggerFactory.getLogger(MatchmakingService.class);
     private static final List<OnlineMatchRoom.Status> ACTIVE_STATUSES =
             List.of(OnlineMatchRoom.Status.MATCHED, OnlineMatchRoom.Status.READY);
-    // Four-player searches have a longer client window so tickets stay valid
-    // throughout the search even if a device briefly pauses status polling.
-    private static final long MATCHMAKING_TICKET_TTL_SECONDS = 180;
+    // Keep stale queue tickets aligned with the game's 60-second search window.
+    private static final long MATCHMAKING_TICKET_TTL_SECONDS = 60;
     private static final Set<Long> ALLOWED_ENTRY_FEES = Set.of(
             250L, 500L, 1_000L, 2_000L, 4_000L, 8_000L,
             16_000L, 25_000L, 50_000L, 100_000L);

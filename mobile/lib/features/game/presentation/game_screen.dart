@@ -201,9 +201,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
             message['targetPlayerId'] == gameNotifier.onlineLocalPlayerId) {
           unawaited(_handleBellAlert(message));
         } else if (message['type'] == 'bell_alert_sent') {
-          ref
-              .read(gameAudioServiceProvider)
-              .playEffect('audio/tap.mp3');
+          ref.read(gameAudioServiceProvider).playEffect('audio/tap.mp3');
         } else if (message['type'] == 'error' &&
             message['code'] == 'BELL_ALERT_COOLDOWN' &&
             mounted) {
@@ -1209,8 +1207,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
                                     gameNotifier.movePawn(pawn),
                                 orientationQuarterTurns: boardQuarterTurns,
                                 compactFrame: !isTwoPlayerMode,
-                                localPlayerId:
-                                    gameNotifier.onlineLocalPlayerId,
+                                localPlayerId: gameNotifier.onlineLocalPlayerId,
                                 onBellTap: gameNotifier.isOnlineMode &&
                                         !gameState.isGameOver
                                     ? _ringPlayerBell
@@ -1564,6 +1561,63 @@ class _GameScreenState extends ConsumerState<GameScreen>
 
     final isTyping = _typingPlayerId == playerId;
     final hasRecentMessage = _latestChatMessage?.playerId == playerId;
+    if (gameNotifier.currentState.players.length == 2) {
+      final localPlayerId = gameNotifier.onlineLocalPlayerId;
+      final playerCard = KeyedSubtree(
+        key: _playerCardKeys.putIfAbsent(
+          playerId,
+          () => GlobalKey(debugLabel: 'player-card-$playerId'),
+        ),
+        child: onBuddyRequest == null
+            ? card
+            : Listener(
+                behavior: HitTestBehavior.opaque,
+                onPointerDown: (_) => onBuddyRequest(),
+                child: card,
+              ),
+      );
+      final showOpponentTyping = _typingPlayerId != null &&
+          _typingPlayerId != localPlayerId &&
+          showChatButton;
+      final showRecentChat = _latestChatMessage != null && showChatButton;
+      final controls = SizedBox(
+        height: showRecentChat ? 62 : 46,
+        child: Row(
+          mainAxisAlignment:
+              showChatButton ? MainAxisAlignment.start : MainAxisAlignment.end,
+          children: [
+            if (showChatButton && localPlayerId != null) ...[
+              OnlineChatButton(
+                compact: true,
+                onPressed: () => _openOnlineChat(context),
+              ),
+              if (showOpponentTyping) ...[
+                const SizedBox(width: 4),
+                const OnlineChatTypingIndicator(compact: true),
+              ] else if (showRecentChat) ...[
+                const SizedBox(width: 2),
+                Expanded(
+                  child: IgnorePointer(
+                    child: OnlineChatMessageBubble(
+                      text: _latestChatMessage!.text,
+                      compact: true,
+                    ),
+                  ),
+                ),
+              ],
+            ],
+            if (!showChatButton && playerId != localPlayerId)
+              _emojiReactionButton(playerId),
+          ],
+        ),
+      );
+
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [controls, playerCard],
+      );
+    }
+
     if (gameNotifier.currentState.players.length == 4) {
       final gameState = gameNotifier.currentState;
       final isRollTurn = !gameState.isGameOver &&
@@ -1598,8 +1652,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
               child: isRollTurn
                   ? _TurnRollArrow(
                       pointsDown: indicatorsAboveCard,
-                      isLocalTurn:
-                          playerId == gameNotifier.onlineLocalPlayerId,
+                      isLocalTurn: playerId == gameNotifier.onlineLocalPlayerId,
                     )
                   : null,
             ),
