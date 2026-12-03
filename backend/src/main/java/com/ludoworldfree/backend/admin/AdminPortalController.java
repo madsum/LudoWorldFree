@@ -16,6 +16,7 @@ import java.util.Map;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.EmptyResultDataAccessException;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
@@ -44,7 +45,6 @@ public class AdminPortalController {
     private static final RowMapper<Map<String, Object>> ANNOUNCEMENT_ROW = (rs, row) -> Map.ofEntries(
             Map.entry("id", rs.getString("id")), Map.entry("category", rs.getString("category")),
             Map.entry("title", rs.getString("title")), Map.entry("message", rs.getString("message")),
-            Map.entry("displayType", rs.getString("display_type")),
             Map.entry("expiresAt", rs.getTimestamp("expires_at").toInstant().toString()),
             Map.entry("active", rs.getBoolean("active")),
             Map.entry("receivedCount", rs.getInt("received_count")),
@@ -56,13 +56,14 @@ public class AdminPortalController {
         announcement.put("category", rs.getString("category"));
         announcement.put("title", rs.getString("title"));
         announcement.put("message", rs.getString("message"));
-        announcement.put("displayType", rs.getString("display_type"));
         announcement.put("expiresAt", rs.getTimestamp("expires_at").toInstant().toString());
         announcement.put("active", rs.getBoolean("active"));
         announcement.put("receivedCount", rs.getInt("received_count"));
         announcement.put("createdAt", rs.getTimestamp("created_at").toInstant().toString());
         announcement.put("sentAt", rs.getTimestamp("sent_at").toInstant().toString());
         announcement.put("read", rs.getBoolean("is_read"));
+        announcement.put("deleted", rs.getBoolean("is_deleted"));
+        announcement.put("sequence", rs.getLong("announcement_seq"));
         return announcement;
     };
     private static final RowMapper<Map<String, Object>> FEEDBACK_ROW = (rs, row) -> Map.ofEntries(
@@ -186,14 +187,18 @@ public class AdminPortalController {
         return jdbc.query("SELECT * FROM ludo_admin_announcements ORDER BY created_at DESC", ANNOUNCEMENT_ROW);
     }
 
+    @GetMapping("/admin/announcements/{id}")
+    public Map<String, Object> announcementDetails(@PathVariable String id) {
+        return oneAnnouncement(id);
+    }
+
     @PostMapping("/admin/announcements")
     public Map<String, Object> createAnnouncement(@RequestBody Map<String, Object> body) {
         String category = clean(body.get("category"));
         String title = clean(body.get("title"));
         String message = clean(body.get("message"));
-        String displayType = clean(body.get("displayType"));
         int ttl = integer(body.get("ttlSeconds"));
-        if (!ANNOUNCEMENT_CATEGORIES.contains(category) || !List.of("popup", "marquee").contains(displayType)
+        if (!ANNOUNCEMENT_CATEGORIES.contains(category)
                 || !List.of(3600, 86400, 604800).contains(ttl) || title.isEmpty() || title.length() > 50
                 || message.isEmpty() || message.length() > 200) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid announcement fields.");
@@ -201,15 +206,15 @@ public class AdminPortalController {
         Instant now = Instant.now();
         int online = Math.toIntExact(onlinePresence.onlinePlayerCount());
         Map<String, Object> row = announcement(UUID.randomUUID().toString(), category, title, message,
-                displayType, now.plusSeconds(ttl), now, true);
+                now.plusSeconds(ttl), now, true);
         row.put("receivedCount", online);
         jdbc.update("INSERT INTO ludo_admin_announcements (id,category,title,message,display_type,expires_at,active,received_count,created_at,sent_at) VALUES (?,?,?,?,?,?,TRUE,?, ?,?)",
-                row.get("id"), category, title, message, displayType, java.sql.Timestamp.from((Instant) row.get("expiresAtValue")),
+                row.get("id"), category, title, message, "mailbox", java.sql.Timestamp.from((Instant) row.get("expiresAtValue")),
                 online,
                 java.sql.Timestamp.from(now), java.sql.Timestamp.from(now));
         row.remove("expiresAtValue");
         log.info("Admin broadcast {} created; online player count={}", row.get("id"), online);
-        broadcast(Map.of("type", "ADMIN_BROADCAST", "announcement", row));
+        broadcast(Map.of("type", "ADMIN_ANNOUNCEMENT_AVAILABLE", "announcementId", row.get("id")));
         return row;
     }
 
@@ -228,18 +233,18 @@ public class AdminPortalController {
         Map<String, Object> old = oneAnnouncement(id);
         Instant now = Instant.now();
         Map<String, Object> row = announcement(UUID.randomUUID().toString(), (String) old.get("category"),
-                (String) old.get("title"), (String) old.get("message"), (String) old.get("displayType"),
+                (String) old.get("title"), (String) old.get("message"),
                 now.plus(Duration.ofHours(24)), now, true);
         int online = Math.toIntExact(onlinePresence.onlinePlayerCount());
         row.put("receivedCount", online);
         jdbc.update("INSERT INTO ludo_admin_announcements (id,category,title,message,display_type,expires_at,active,received_count,created_at,sent_at) VALUES (?,?,?,?,?,?,TRUE,?,?,?)",
-                row.get("id"), row.get("category"), row.get("title"), row.get("message"), row.get("displayType"),
+                row.get("id"), row.get("category"), row.get("title"), row.get("message"), "mailbox",
                 java.sql.Timestamp.from((Instant) row.get("expiresAtValue")),
                 online,
                 java.sql.Timestamp.from(now), java.sql.Timestamp.from(now));
         row.remove("expiresAtValue");
         log.info("Admin broadcast {} resent; online player count={}", row.get("id"), online);
-        broadcast(Map.of("type", "ADMIN_BROADCAST", "announcement", row));
+        broadcast(Map.of("type", "ADMIN_ANNOUNCEMENT_AVAILABLE", "announcementId", row.get("id")));
         return row;
     }
 
@@ -309,13 +314,68 @@ public class AdminPortalController {
             @RequestParam String playerId, HttpServletRequest request) {
         requireGameClient(key, request, "announcement-mailbox");
         validatePlayerId(playerId);
-        return jdbc.query("SELECT a.*, (r.announcement_id IS NOT NULL) AS is_read "
+        return jdbc.query("SELECT a.*, (s.read_at IS NOT NULL) AS is_read, "
+                        + "(s.deleted_at IS NOT NULL) AS is_deleted "
                         + "FROM ludo_admin_announcements a "
-                        + "LEFT JOIN ludo_admin_announcement_reads r "
-                        + "ON r.announcement_id=a.id AND r.player_id=? "
-                        + "WHERE a.active=TRUE "
-                        + "ORDER BY a.created_at DESC LIMIT 100",
+                        + "LEFT JOIN ludo_admin_player_announcement_state s "
+                        + "ON s.announcement_id=a.id AND s.player_id=? "
+                        + "WHERE a.active=TRUE AND a.expires_at>CURRENT_TIMESTAMP "
+                        + "AND (s.deleted_at IS NULL) "
+                        + "ORDER BY a.announcement_seq DESC LIMIT 100",
                 ANNOUNCEMENT_MAILBOX_ROW, playerId);
+    }
+
+    @GetMapping("/announcements/mailbox/sync")
+    public Map<String, Object> syncPlayerAnnouncementMailbox(
+            @RequestHeader(value = "x-game-client-key", required = false) String key,
+            @RequestParam String playerId,
+            @RequestParam(defaultValue = "0") long cursor,
+            @RequestParam(defaultValue = "100") int limit,
+            HttpServletRequest request) {
+        requireGameClient(key, request, "announcement-mailbox-sync");
+        validatePlayerId(playerId);
+        if (cursor < 0 || limit < 1 || limit > 100) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Cursor must be non-negative and limit must be between 1 and 100.");
+        }
+        List<Map<String, Object>> results = jdbc.query(
+                "SELECT a.*, (s.read_at IS NOT NULL) AS is_read, "
+                        + "(s.deleted_at IS NOT NULL) AS is_deleted "
+                        + "FROM ludo_admin_announcements a "
+                        + "LEFT JOIN ludo_admin_player_announcement_state s "
+                        + "ON s.announcement_id=a.id AND s.player_id=? "
+                        + "WHERE a.announcement_seq>? "
+                        + "ORDER BY a.announcement_seq ASC LIMIT ?",
+                ANNOUNCEMENT_MAILBOX_ROW, playerId, cursor, limit + 1);
+        boolean hasMore = results.size() > limit;
+        List<Map<String, Object>> scannedPage = hasMore
+                ? new ArrayList<>(results.subList(0, limit))
+                : results;
+        long nextCursor = scannedPage.isEmpty() ? cursor
+                : ((Number) scannedPage.get(scannedPage.size() - 1).get("sequence")).longValue();
+        Instant now = Instant.now();
+        List<Map<String, Object>> page = scannedPage.stream()
+                .filter(row -> Boolean.TRUE.equals(row.get("active")))
+                .filter(row -> !Boolean.TRUE.equals(row.get("deleted")))
+                .filter(row -> {
+                    Object rawExpiry = row.get("expiresAt");
+                    return rawExpiry instanceof String expiry
+                            && Instant.parse(expiry).isAfter(now);
+                })
+                .toList();
+        Long unreadCount = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM ludo_admin_announcements a "
+                        + "LEFT JOIN ludo_admin_player_announcement_state s "
+                        + "ON s.announcement_id=a.id AND s.player_id=? "
+                        + "WHERE a.active=TRUE AND a.expires_at>CURRENT_TIMESTAMP "
+                        + "AND s.read_at IS NULL AND s.deleted_at IS NULL",
+                Long.class, playerId);
+        return Map.of(
+                "announcements", page,
+                "nextCursor", nextCursor,
+                "hasMore", hasMore,
+                "unreadCount", unreadCount == null ? 0L : unreadCount,
+                "serverTime", Instant.now().toString());
     }
 
     @PostMapping("/announcements/mailbox/read")
@@ -341,20 +401,77 @@ public class AdminPortalController {
         }
         int markedRead = 0;
         for (String id : announcementIds) {
-            int changed = jdbc.update("UPDATE ludo_admin_announcement_reads "
+            int changed = jdbc.update("UPDATE ludo_admin_player_announcement_state "
                             + "SET read_at=COALESCE(read_at,CURRENT_TIMESTAMP) "
-                            + "WHERE player_id=? AND announcement_id=?",
+                            + "WHERE player_id=? AND announcement_id=? AND deleted_at IS NULL",
                     playerId, id);
             if (changed == 0) {
-                changed = jdbc.update("INSERT INTO ludo_admin_announcement_reads "
-                                + "(announcement_id,player_id,read_at) "
-                                + "SELECT id,?,CURRENT_TIMESTAMP FROM ludo_admin_announcements "
-                                + "WHERE id=? AND active=TRUE",
-                        playerId, id);
+                try {
+                    changed = jdbc.update("INSERT INTO ludo_admin_player_announcement_state "
+                                    + "(announcement_id,player_id,read_at) "
+                                    + "SELECT id,?,CURRENT_TIMESTAMP FROM ludo_admin_announcements "
+                                    + "WHERE id=? AND active=TRUE AND expires_at>CURRENT_TIMESTAMP "
+                                    + "AND NOT EXISTS (SELECT 1 FROM ludo_admin_player_announcement_state "
+                                    + "WHERE announcement_id=? AND player_id=?)",
+                            playerId, id, id, playerId);
+                } catch (DuplicateKeyException concurrentRead) {
+                    changed = jdbc.update("UPDATE ludo_admin_player_announcement_state "
+                                    + "SET read_at=COALESCE(read_at,CURRENT_TIMESTAMP) "
+                                    + "WHERE player_id=? AND announcement_id=? AND deleted_at IS NULL",
+                            playerId, id);
+                }
             }
             markedRead += changed;
         }
         return Map.of("markedRead", markedRead);
+    }
+
+    @PostMapping("/announcements/mailbox/delete")
+    public Map<String, Object> deletePlayerAnnouncements(
+            @RequestHeader(value = "x-game-client-key", required = false) String key,
+            @RequestBody Map<String, Object> body, HttpServletRequest request) {
+        requireGameClient(key, request, "announcement-mailbox-delete");
+        String playerId = clean(body.get("playerId"));
+        validatePlayerId(playerId);
+        Object rawIds = body.get("announcementIds");
+        if (!(rawIds instanceof List<?> ids) || ids.isEmpty() || ids.size() > 100) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Valid announcementIds are required.");
+        }
+        List<String> announcementIds = ids.stream()
+                .map(value -> value instanceof String id ? id : "")
+                .filter(id -> !id.isBlank() && id.length() <= 64)
+                .distinct()
+                .toList();
+        if (announcementIds.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "No valid announcementIds were supplied.");
+        }
+        int deleted = 0;
+        for (String id : announcementIds) {
+            int changed = jdbc.update("UPDATE ludo_admin_player_announcement_state "
+                            + "SET deleted_at=COALESCE(deleted_at,CURRENT_TIMESTAMP) "
+                            + "WHERE player_id=? AND announcement_id=?",
+                    playerId, id);
+            if (changed == 0) {
+                try {
+                    changed = jdbc.update("INSERT INTO ludo_admin_player_announcement_state "
+                                    + "(announcement_id,player_id,deleted_at) "
+                                    + "SELECT id,?,CURRENT_TIMESTAMP FROM ludo_admin_announcements "
+                                    + "WHERE id=? AND active=TRUE AND expires_at>CURRENT_TIMESTAMP "
+                                    + "AND NOT EXISTS (SELECT 1 FROM ludo_admin_player_announcement_state "
+                                    + "WHERE announcement_id=? AND player_id=?)",
+                            playerId, id, id, playerId);
+                } catch (DuplicateKeyException concurrentDelete) {
+                    changed = jdbc.update("UPDATE ludo_admin_player_announcement_state "
+                                    + "SET deleted_at=COALESCE(deleted_at,CURRENT_TIMESTAMP) "
+                                    + "WHERE player_id=? AND announcement_id=?",
+                            playerId, id);
+                }
+            }
+            deleted += changed;
+        }
+        return Map.of("deleted", deleted);
     }
 
     @PostMapping("/presence/heartbeat")
@@ -581,9 +698,9 @@ public class AdminPortalController {
     }
 
     private Map<String, Object> announcement(String id, String category, String title, String message,
-            String displayType, Instant expiresAt, Instant now, boolean active) {
+            Instant expiresAt, Instant now, boolean active) {
         return new java.util.HashMap<>(Map.ofEntries(Map.entry("id", id), Map.entry("category", category),
-                Map.entry("title", title), Map.entry("message", message), Map.entry("displayType", displayType),
+                Map.entry("title", title), Map.entry("message", message),
                 Map.entry("expiresAt", expiresAt.toString()), Map.entry("expiresAtValue", expiresAt),
                 Map.entry("active", active), Map.entry("receivedCount", 0), Map.entry("createdAt", now.toString()),
                 Map.entry("sentAt", now.toString())));

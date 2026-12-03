@@ -58,14 +58,14 @@ class _LudoWorldFreeAppState extends ConsumerState<LudoWorldFreeApp>
   StreamSubscription<Map<String, dynamic>>? _adminBroadcastSubscription;
   StreamSubscription<Uri>? _linkSubscription;
   Timer? _presenceHeartbeatTimer;
+  Timer? _announcementSyncTimer;
+  Timer? _announcementSoundTimer;
+  String? _announcementSyncPlayerId;
   String? _presenceHeartbeatPlayerId;
   final Map<String, DateTime> _recentFriendLinks = <String, DateTime>{};
-  final List<Map<String, dynamic>> _pendingAdminEvents = [];
   final SecureStorageService _secureStorage = SecureStorageService();
   bool _receivedReferralLink = false;
-  bool _adminAnnouncementDialogShowing = false;
-  OverlayEntry? _marqueeEntry;
-  Timer? _marqueeTimer;
+  bool _pendingAnnouncementSound = false;
   static const MethodChannel _referralChannel =
       MethodChannel('nl.iprosoft.ludo/referral');
 
@@ -81,8 +81,6 @@ class _LudoWorldFreeAppState extends ConsumerState<LudoWorldFreeApp>
       _handleAdminAuthChanged,
       fireImmediately: true,
     );
-    unawaited(_adminBroadcastService.fetchActiveAnnouncements());
-    WidgetsBinding.instance.addPostFrameCallback((_) => _showNextAdminEvent());
     _appLinks = AppLinks();
     _linkSubscription = _appLinks.uriLinkStream.listen(_handleAppLink);
     unawaited(_openInitialLink());
@@ -93,11 +91,15 @@ class _LudoWorldFreeAppState extends ConsumerState<LudoWorldFreeApp>
     final playerId = next.user?.id;
     if (playerId == null) {
       _stopPresenceHeartbeat();
+      _announcementSyncTimer?.cancel();
+      _announcementSyncTimer = null;
+      _announcementSyncPlayerId = null;
       unawaited(_adminBroadcastService.disconnect());
       return;
     }
     unawaited(_adminBroadcastService.connect(playerId));
     _startPresenceHeartbeat(playerId);
+    _startAnnouncementSyncTimer(playerId);
   }
 
   void _startPresenceHeartbeat(String playerId) {
@@ -123,20 +125,39 @@ class _LudoWorldFreeAppState extends ConsumerState<LudoWorldFreeApp>
     _presenceHeartbeatPlayerId = null;
   }
 
+  void _startAnnouncementSyncTimer(String playerId) {
+    if (_announcementSyncPlayerId == playerId &&
+        _announcementSyncTimer?.isActive == true) {
+      return;
+    }
+    _announcementSyncTimer?.cancel();
+    _announcementSyncPlayerId = playerId;
+    _announcementSyncTimer = Timer.periodic(const Duration(minutes: 2), (_) {
+      if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed &&
+          ref.read(authControllerProvider).user?.id == playerId) {
+        unawaited(_adminBroadcastService.syncAnnouncements(playerId));
+      }
+    });
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       final playerId = ref.read(authControllerProvider).user?.id;
-      if (playerId == null) {
-        unawaited(_adminBroadcastService.fetchActiveAnnouncements());
-      } else {
+      if (playerId != null) {
         unawaited(_adminBroadcastService.connect(playerId));
+        unawaited(_adminBroadcastService.syncAnnouncements(playerId));
         _startPresenceHeartbeat(playerId);
+        _startAnnouncementSyncTimer(playerId);
       }
+      if (_pendingAnnouncementSound) _scheduleAnnouncementSound();
     } else if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.detached) {
       _presenceHeartbeatTimer?.cancel();
       _presenceHeartbeatTimer = null;
+      _announcementSyncTimer?.cancel();
+      _announcementSyncTimer = null;
+      _announcementSyncPlayerId = null;
       unawaited(_adminBroadcastService.disconnect());
     }
   }
@@ -144,173 +165,48 @@ class _LudoWorldFreeAppState extends ConsumerState<LudoWorldFreeApp>
   void _handleAdminBroadcastEvent(Map<String, dynamic> event) {
     if (!mounted) return;
     if (event['type'] == 'ADMIN_MAILBOX_UPDATED') return;
+    if (event['type'] == 'ADMIN_ANNOUNCEMENTS_SYNCED') {
+      final count = int.tryParse(event['newCount']?.toString() ?? '');
+      if (count != null && count > 0) {
+        _scheduleAnnouncementSound();
+      }
+      return;
+    }
     if (event['type'] == 'FEEDBACK_REPLY') {
       ref.read(gameAudioServiceProvider).playEffect('audio/new-msg.mp3');
+      final context = appNavigatorKey.currentContext;
+      if (context != null) {
+        TopNotice.show(
+          context,
+          'Admin reply: ${event['message'] ?? 'You have a reply to your feedback.'}',
+        );
+      }
+      return;
     }
-    _pendingAdminEvents.add(event);
-    _showNextAdminEvent();
+    if (event['type'] == 'ADMIN_ANNOUNCEMENT_AVAILABLE' ||
+        event['type'] == 'ADMIN_BROADCAST') {
+      final playerId = ref.read(authControllerProvider).user?.id;
+      if (playerId != null) {
+        unawaited(_adminBroadcastService.syncAnnouncements(playerId));
+      }
+    }
   }
 
-  void _showNextAdminEvent() {
-    if (!mounted ||
-        _pendingAdminEvents.isEmpty ||
-        _adminAnnouncementDialogShowing) {
+  void _scheduleAnnouncementSound() {
+    _pendingAnnouncementSound = true;
+    if (WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
       return;
     }
-    final context = appNavigatorKey.currentContext;
-    if (context == null) {
-      WidgetsBinding.instance
-          .addPostFrameCallback((_) => _showNextAdminEvent());
-      return;
-    }
-    final event = _pendingAdminEvents.removeAt(0);
-    if (event['type'] == 'FEEDBACK_REPLY') {
-      TopNotice.show(
-        context,
-        'Admin reply: ${event['message'] ?? 'You have a reply to your feedback.'}',
-      );
-      _adminAnnouncementDialogShowing = true;
-      Future<void>.delayed(const Duration(seconds: 4), () {
-        if (!mounted) return;
-        _adminAnnouncementDialogShowing = false;
-        _showNextAdminEvent();
-      });
-      return;
-    }
-    if (event['type'] != 'ADMIN_BROADCAST' || event['announcement'] is! Map) {
-      _showNextAdminEvent();
-      return;
-    }
-    final announcement =
-        Map<String, dynamic>.from(event['announcement'] as Map);
-    final title = announcement['title']?.toString() ?? 'Announcement';
-    final message = announcement['message']?.toString() ?? '';
-    final announcementId = announcement['id']?.toString();
-    if (announcement['displayType'] == 'marquee') {
-      final overlay = appNavigatorKey.currentState?.overlay;
-      if (overlay == null) {
-        debugPrint(
-            '[AdminBroadcast] Waiting for app overlay before showing marquee.');
-        _pendingAdminEvents.insert(0, event);
-        WidgetsBinding.instance
-            .addPostFrameCallback((_) => _showNextAdminEvent());
+    _announcementSoundTimer?.cancel();
+    _announcementSoundTimer = Timer(const Duration(milliseconds: 250), () {
+      if (!mounted ||
+          WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed ||
+          !_pendingAnnouncementSound) {
         return;
       }
-      _marqueeTimer?.cancel();
-      _marqueeEntry?.remove();
-      late final OverlayEntry entry;
-      entry = OverlayEntry(
-        builder: (context) => Positioned(
-          top: 0,
-          left: 0,
-          right: 0,
-          child: SafeArea(
-            bottom: false,
-            child: Material(
-              color: Colors.transparent,
-              child: Container(
-                margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFFFC928),
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: Colors.white70, width: 1.5),
-                  boxShadow: const [
-                    BoxShadow(
-                      color: Colors.black54,
-                      blurRadius: 18,
-                      offset: Offset(0, 6),
-                    ),
-                  ],
-                ),
-                child: Row(
-                  children: [
-                    const Icon(Icons.campaign_rounded,
-                        color: Color(0xFF17213C)),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: Color(0xFF17213C),
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                          Text(
-                            message,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: Color(0xFF17213C),
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    IconButton(
-                      tooltip: 'Dismiss announcement',
-                      onPressed: _dismissMarquee,
-                      icon: const Icon(Icons.close, color: Color(0xFF17213C)),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      );
-      _marqueeEntry = entry;
-      overlay.insert(entry);
-      debugPrint('[AdminBroadcast] Displaying marquee announcement ' +
-          (announcementId ?? '(no id)'));
-      if (announcementId != null) {
-        unawaited(_adminBroadcastService.markAnnouncementShown(announcementId));
-      }
-      _adminAnnouncementDialogShowing = true;
-      _marqueeTimer = Timer(const Duration(seconds: 10), _dismissMarquee);
-      return;
-    }
-    if (announcementId != null) {
-      unawaited(_adminBroadcastService.markAnnouncementShown(announcementId));
-    }
-    debugPrint('[AdminBroadcast] Displaying popup announcement ' +
-        (announcementId ?? '(no id)'));
-    _adminAnnouncementDialogShowing = true;
-    showDialog<void>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        backgroundColor: const Color(0xFF10264D),
-        title: Text(title, style: const TextStyle(color: Colors.white)),
-        content: Text(message, style: const TextStyle(color: Colors.white70)),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(),
-            child: const Text('Got it'),
-          ),
-        ],
-      ),
-    ).whenComplete(() {
-      _adminAnnouncementDialogShowing = false;
-      _showNextAdminEvent();
+      _pendingAnnouncementSound = false;
+      ref.read(gameAudioServiceProvider).playEffect('audio/new-msg.mp3');
     });
-  }
-
-  void _dismissMarquee() {
-    _marqueeTimer?.cancel();
-    _marqueeTimer = null;
-    _marqueeEntry?.remove();
-    _marqueeEntry = null;
-    if (!mounted) return;
-    _adminAnnouncementDialogShowing = false;
-    _showNextAdminEvent();
   }
 
   Future<void> _captureInstallReferral() async {
@@ -367,8 +263,8 @@ class _LudoWorldFreeAppState extends ConsumerState<LudoWorldFreeApp>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _stopPresenceHeartbeat();
-    _marqueeTimer?.cancel();
-    _marqueeEntry?.remove();
+    _announcementSyncTimer?.cancel();
+    _announcementSoundTimer?.cancel();
     _authSubscription?.close();
     _adminBroadcastSubscription?.cancel();
     unawaited(_adminBroadcastService.disconnect());

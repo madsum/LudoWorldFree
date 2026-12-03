@@ -4,6 +4,7 @@ import '../../../../core/network/admin_broadcast_service.dart';
 
 Future<void> showAdminBroadcastMailbox(
   BuildContext context, {
+  required String playerId,
   required AdminBroadcastService service,
   required ValueChanged<int> onUnreadCountChanged,
 }) async {
@@ -16,6 +17,7 @@ Future<void> showAdminBroadcastMailbox(
       borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
     ),
     builder: (_) => _AdminBroadcastMailbox(
+      playerId: playerId,
       service: service,
       onUnreadCountChanged: onUnreadCountChanged,
     ),
@@ -24,10 +26,12 @@ Future<void> showAdminBroadcastMailbox(
 
 class _AdminBroadcastMailbox extends StatefulWidget {
   const _AdminBroadcastMailbox({
+    required this.playerId,
     required this.service,
     required this.onUnreadCountChanged,
   });
 
+  final String playerId;
   final AdminBroadcastService service;
   final ValueChanged<int> onUnreadCountChanged;
 
@@ -47,31 +51,47 @@ class _AdminBroadcastMailboxState extends State<_AdminBroadcastMailbox> {
   }
 
   Future<void> _load() async {
-    await widget.service.refreshAnnouncementMailbox();
-    final items = await widget.service.loadAnnouncementMailbox();
+    await widget.service.syncAnnouncements(widget.playerId);
+    final items = await widget.service.loadAnnouncementMailbox(widget.playerId);
     if (!mounted) return;
     setState(() {
       _announcements = items;
       _loading = false;
     });
     widget.onUnreadCountChanged(
-      await widget.service.loadUnreadAnnouncementCount(),
+      await widget.service.loadUnreadAnnouncementCount(widget.playerId),
     );
   }
 
   Future<void> _open(Map<String, dynamic> announcement) async {
     final id = announcement['id']?.toString();
     if (id != null && id.isNotEmpty) {
-      await widget.service.markAnnouncementRead(id);
+      await widget.service.markAnnouncementRead(widget.playerId, id);
     }
-    final items = await widget.service.loadAnnouncementMailbox();
+    final items = await widget.service.loadAnnouncementMailbox(widget.playerId);
     if (!mounted) return;
     setState(() {
       _selected = announcement;
       _announcements = items;
     });
     widget.onUnreadCountChanged(
-      await widget.service.loadUnreadAnnouncementCount(),
+      await widget.service.loadUnreadAnnouncementCount(widget.playerId),
+    );
+  }
+
+  Future<void> _delete(Map<String, dynamic> announcement) async {
+    final id = announcement['id']?.toString();
+    if (id == null || id.isEmpty) return;
+    await widget.service.deleteAnnouncement(widget.playerId, id);
+    if (!mounted) return;
+    setState(() {
+      _announcements = _announcements
+          .where((item) => item['id']?.toString() != id)
+          .toList(growable: false);
+      if (_selected?['id']?.toString() == id) _selected = null;
+    });
+    widget.onUnreadCountChanged(
+      await widget.service.loadUnreadAnnouncementCount(widget.playerId),
     );
   }
 
@@ -136,8 +156,8 @@ class _AdminBroadcastMailboxState extends State<_AdminBroadcastMailbox> {
                   ),
                   IconButton(
                     onPressed: () => Navigator.of(context).pop(),
-                    icon: const Icon(Icons.close_rounded,
-                        color: Colors.white70),
+                    icon:
+                        const Icon(Icons.close_rounded, color: Colors.white70),
                   ),
                 ],
               ),
@@ -335,8 +355,13 @@ class _AdminBroadcastMailboxState extends State<_AdminBroadcastMailbox> {
                   ),
                 ),
                 const SizedBox(width: 5),
-                const Icon(Icons.chevron_right_rounded,
-                    color: Colors.white54),
+                IconButton(
+                  tooltip: 'Delete from your mailbox',
+                  onPressed: () => _delete(announcement),
+                  visualDensity: VisualDensity.compact,
+                  icon: const Icon(Icons.delete_outline_rounded,
+                      color: Colors.white54, size: 19),
+                ),
               ],
             ),
           ),

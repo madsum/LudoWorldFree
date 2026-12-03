@@ -133,7 +133,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         }
       }
     });
-    unawaited(_refreshAdminAnnouncementCount());
+    final initialPlayerId = ref.read(authControllerProvider).user?.id;
+    if (initialPlayerId != null) {
+      unawaited(_refreshAdminAnnouncementCount(initialPlayerId));
+    }
     // Apply the opt-out-by-default reminder preference as soon as the lobby opens.
     ref.read(dailyRewardReminderServiceProvider);
     _waitForStartupUser();
@@ -202,6 +205,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       _friendInboxPlayerId = null;
       _feedbackReplyPlayerId = null;
       _unreadFeedbackReplyCount = 0;
+      _unreadAdminAnnouncementCount = 0;
       _seenFeedbackReplyEventIds.clear();
       _buddyGameInvitePlayerId = null;
       _outgoingBuddyRequestCursor = null;
@@ -217,6 +221,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     }
     unawaited(_voiceCallService.connect(user.id));
     _startFeedbackReplyPolling(user.id);
+    unawaited(_refreshAdminAnnouncementCount(user.id));
     unawaited(_claimPendingReferral(user.id));
     _startBuddyRequestPolling(user.id);
     _startFriendInboxPolling(user.id);
@@ -757,18 +762,21 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     unawaited(_refreshFeedbackReplyCount(user.id));
   }
 
-  Future<void> _refreshAdminAnnouncementCount() async {
+  Future<void> _refreshAdminAnnouncementCount(String playerId) async {
     final count = await ref
         .read(adminBroadcastServiceProvider)
-        .loadUnreadAnnouncementCount();
+        .loadUnreadAnnouncementCount(playerId);
     if (mounted && count != _unreadAdminAnnouncementCount) {
       setState(() => _unreadAdminAnnouncementCount = count);
     }
   }
 
   Future<void> _openAdminAnnouncementMailbox() async {
+    final playerId = ref.read(authControllerProvider).user?.id;
+    if (playerId == null) return;
     await showAdminBroadcastMailbox(
       context,
+      playerId: playerId,
       service: ref.read(adminBroadcastServiceProvider),
       onUnreadCountChanged: (count) {
         if (mounted && count != _unreadAdminAnnouncementCount) {

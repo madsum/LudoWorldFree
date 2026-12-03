@@ -70,8 +70,14 @@ class SecureStorageService {
     );
   }
 
-  Future<List<Map<String, dynamic>>> getAdminAnnouncementMailbox() async {
-    final value = await _storage.read(key: 'admin_announcement_mailbox');
+  String _playerMailboxKey(String playerId) =>
+      'admin_announcement_mailbox_${base64Url.encode(utf8.encode(playerId)).replaceAll('=', '')}';
+
+  Future<List<Map<String, dynamic>>> getAdminAnnouncementMailbox(
+    String playerId,
+  ) async {
+    final key = _playerMailboxKey(playerId);
+    final value = await _storage.read(key: key);
     if (value == null || value.isEmpty) return <Map<String, dynamic>>[];
     try {
       return (jsonDecode(value) as List<dynamic>)
@@ -84,11 +90,28 @@ class SecureStorageService {
   }
 
   Future<void> saveAdminAnnouncementMailbox(
+    String playerId,
     List<Map<String, dynamic>> announcements,
   ) async {
     await _storage.write(
-      key: 'admin_announcement_mailbox',
+      key: _playerMailboxKey(playerId),
       value: jsonEncode(announcements),
+    );
+  }
+
+  Future<int> getAdminAnnouncementCursor(String playerId) async {
+    final value = await _storage.read(
+      key:
+          'admin_announcement_cursor_${base64Url.encode(utf8.encode(playerId)).replaceAll('=', '')}',
+    );
+    return int.tryParse(value ?? '') ?? 0;
+  }
+
+  Future<void> saveAdminAnnouncementCursor(String playerId, int cursor) async {
+    await _storage.write(
+      key:
+          'admin_announcement_cursor_${base64Url.encode(utf8.encode(playerId)).replaceAll('=', '')}',
+      value: cursor.toString(),
     );
   }
 

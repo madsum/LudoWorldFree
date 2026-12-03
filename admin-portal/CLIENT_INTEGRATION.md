@@ -1,6 +1,6 @@
 # Mobile game client integration
 
-Use the existing Spring Boot Cloud Run origin for REST and WSS. Keep the game client key in the mobile app configuration and require the normal player login/session before opening the player-specific socket. The key authenticates a game build, while the player session must authenticate `playerId` in the game's account system.
+Use the existing Spring Boot Cloud Run origin for REST and WSS. The Flutter game authenticates game-client requests with `x-game-client-key` and uses the signed-in player's ID to scope mailbox state.
 
 ## Kotlin / Android sketch
 
@@ -21,19 +21,29 @@ val socket = OkHttpClient().newWebSocket(request, object : WebSocketListener() {
     override fun onMessage(webSocket: WebSocket, text: String) {
         val event = JSONObject(text)
         when (event.optString("type")) {
-            "ADMIN_BROADCAST" -> showAnnouncement(
-                event.getJSONObject("announcement") // popup or marquee, based on displayType
-            )
+            "ADMIN_ANNOUNCEMENT_AVAILABLE" -> syncAnnouncementMailbox(playerId)
             "FEEDBACK_REPLY" -> showPrivateFeedbackReply(event.getString("message"))
         }
     }
 })
 
-// Fetch active notices when the app opens (also call after socket reconnection).
-val latest = URL("$baseUrl/api/v1/announcements/latest").openConnection().apply {
-    setRequestProperty("x-game-client-key", clientKey)
-}.getInputStream().bufferedReader().readText()
-showActiveAnnouncements(JSONArray(latest))
+// Run at login/startup, when the app resumes, after WSS reconnects, and when
+// the mailbox opens. Persist announcements before saving nextCursor.
+fun syncAnnouncementMailbox(playerId: String) {
+    // GET /api/v1/announcements/mailbox/sync?playerId=<id>&cursor=<saved>&limit=100
+    // Header: x-game-client-key: <clientKey>
+    // Response: { announcements: [...], nextCursor: 42, hasMore: false,
+    //             unreadCount: 3, serverTime: "..." }
+    // Save each page locally, then persist nextCursor. Repeat while hasMore.
+}
+
+// When a player opens an announcement, update just that record locally and:
+// POST /api/v1/announcements/mailbox/read
+// { "playerId": "...", "announcementIds": ["announcement-id"] }
+// When they delete one, persist a local tombstone and:
+// POST /api/v1/announcements/mailbox/delete
+// { "playerId": "...", "announcementIds": ["announcement-id"] }
+// Both POSTs require x-game-client-key. Retry failed state syncs later.
 
 // When the player taps Send Feedback:
 val body = JSONObject().apply {
@@ -52,14 +62,14 @@ val body = JSONObject().apply {
 // with x-game-client-key to show replies sent while the player was offline.
 ```
 
-For iOS, use `URLSessionWebSocketTask` with the same `/ws` URL, send the `identify` JSON message after connecting, and decode each text frame as JSON. Handle `ADMIN_BROADCAST` and `FEEDBACK_REPLY` by `type`, then render `announcement.displayType` as the matching in-game component. Use HTTPS/WSS only in production, reconnect with bounded exponential backoff, and fetch `/announcements/latest` and saved feedback replies after reconnecting.
+For iOS, use `URLSessionWebSocketTask` with the same `/ws` URL, send the `identify` JSON message after connecting, and decode each text frame as JSON. On `ADMIN_ANNOUNCEMENT_AVAILABLE`, synchronize the mailbox and update the unread badge; do not render popup or marquee messages. Use HTTPS/WSS only in production, reconnect with bounded exponential backoff, and synchronize again after reconnecting.
 
 Do not treat the sample as a substitute for the game's authenticated player session. If a player ID can be changed by a modified client, bind the identity to a signed game token or validate it in an authenticated gateway before exposing private feedback replies.
 
 ## Broadcast troubleshooting
 
-1. In the mobile app's debug console, filter for [AdminBroadcast]. Expected messages include startup announcement fetch, connecting to /ws, socket identify, then received identified.
-2. Send a new broadcast from the admin portal. The game log should show received ADMIN_BROADCAST. If it shows identity_rejected, rebuild the game with the current GAME_CLIENT_KEY.
+1. In the mobile app's debug console, filter for [AdminBroadcast] and [AdminMailbox]. Expected messages include connecting to /ws, socket identify, then a mailbox sync at login/startup and on app resume.
+2. Send a new announcement from the admin portal. Connected games receive `ADMIN_ANNOUNCEMENT_AVAILABLE`; the game then fetches the persistent announcement record. If the socket notification is missed, the next sync recovers it.
 3. Check backend Cloud Run logs:
 
    ```
@@ -68,9 +78,9 @@ Do not treat the sample as a substitute for the game's authenticated player sess
    ```
 
    Look for Admin broadcast created, Game client identified on /ws, and Admin event delivered. Rejected /ws player identification means the game key was missing or wrong.
-4. Fetch /api/v1/announcements/latest with the x-game-client-key header. A 200 response with the active announcement confirms persistence and client-key configuration; 401 points to a missing or wrong key.
+4. Fetch `/api/v1/announcements/mailbox/sync?playerId=<id>&cursor=0&limit=100` with the `x-game-client-key` header. The response includes valid, not-deleted announcements and the next cursor. Expired messages are omitted and do not count as unread.
 
-The admin portal history shows receivedCount, the online count recorded when the broadcast was created. It is not a per-device delivery receipt.
+The admin portal history shows `receivedCount`, the online count recorded when the announcement was published. It is not a per-device delivery receipt. Announcement TTL is checked by the backend on every sync and by a scheduled expiration task; history remains available to administrators.
 
 The game key must be compiled into the game client. For local Flutter runs, use:
 
