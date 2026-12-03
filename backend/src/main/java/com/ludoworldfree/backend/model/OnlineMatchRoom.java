@@ -110,6 +110,8 @@ public class OnlineMatchRoom {
     private boolean playerCConnected;
     @Column(name = "player_d_connected", nullable = false)
     private boolean playerDConnected;
+    @Column(name = "left_player_ids", nullable = false, columnDefinition = "TEXT")
+    private String leftPlayerIds = "";
 
     @Column(name = "player_a_last_seen_at")
     private Instant playerALastSeenAt;
@@ -163,6 +165,10 @@ public class OnlineMatchRoom {
     public OnlineMatchRoom(String roomId, List<MatchmakingTicket> tickets, long entryFee) {
         if (tickets.size() != 2 && tickets.size() != 4) {
             throw new IllegalArgumentException("Online rooms require two or four players.");
+        }
+        if (tickets.stream().map(MatchmakingTicket::getPlayerId).distinct().count()
+                != tickets.size()) {
+            throw new IllegalArgumentException("Online rooms require unique players.");
         }
         playerCount = tickets.size();
         gameMode = tickets.getFirst().getGameMode();
@@ -267,6 +273,14 @@ public class OnlineMatchRoom {
 
     public boolean contains(UUID playerId) { return getPlayerIds().contains(playerId); }
 
+    public List<UUID> getLeftPlayerIds() {
+        if (leftPlayerIds == null || leftPlayerIds.isBlank()) return List.of();
+        return java.util.Arrays.stream(leftPlayerIds.split(","))
+                .filter(value -> !value.isBlank()).map(UUID::fromString).toList();
+    }
+
+    public boolean isLeft(UUID playerId) { return getLeftPlayerIds().contains(playerId); }
+
     public String sessionIdOf(UUID playerId) {
         if (playerAId.equals(playerId)) return playerASessionId;
         if (playerBId.equals(playerId)) return playerBSessionId;
@@ -366,6 +380,16 @@ public class OnlineMatchRoom {
             playerDLastSeenAt = null;
         }
         if (latestStateJson == null) status = Status.MATCHED;
+        touch();
+    }
+
+    public void markLeft(UUID playerId) {
+        if (!contains(playerId) || isLeft(playerId)) return;
+        disconnect(playerId);
+        List<String> leftIds = new ArrayList<>(getLeftPlayerIds().stream()
+                .map(UUID::toString).toList());
+        leftIds.add(playerId.toString());
+        leftPlayerIds = String.join(",", leftIds);
         touch();
     }
 

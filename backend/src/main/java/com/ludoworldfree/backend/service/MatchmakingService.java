@@ -63,6 +63,7 @@ public class MatchmakingService {
             OnlineMatchRoom.Status status,
             List<UUID> playerIds,
             List<UUID> connectedPlayerIds,
+            List<UUID> leftPlayerIds,
             UUID turnOwnerId,
             long stateRevision,
             UUID latestStateSenderId,
@@ -516,7 +517,8 @@ public class MatchmakingService {
     public boolean isPlayerInRoom(UUID playerId, String roomId) {
         if (playerId == null || roomId == null) return false;
         return roomRepository.findById(roomId)
-                .filter(room -> ACTIVE_STATUSES.contains(room.getStatus()) && room.contains(playerId))
+                .filter(room -> ACTIVE_STATUSES.contains(room.getStatus())
+                        && room.contains(playerId) && !room.isLeft(playerId))
                 .isPresent();
     }
 
@@ -561,7 +563,7 @@ public class MatchmakingService {
         }
         return roomRepository.findById(roomId)
                 .filter(room -> ACTIVE_STATUSES.contains(room.getStatus())
-                        && room.contains(playerId)
+                        && room.contains(playerId) && !room.isLeft(playerId)
                         && sessionId.equals(room.sessionIdOf(playerId)))
                 .isPresent();
     }
@@ -623,7 +625,8 @@ public class MatchmakingService {
     public RoomSnapshot connectPlayer(String roomId, UUID playerId) {
         OnlineMatchRoom room = roomRepository.findForUpdate(roomId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Match room not found."));
-        if (!room.contains(playerId) || !ACTIVE_STATUSES.contains(room.getStatus())) {
+        if (!room.contains(playerId) || room.isLeft(playerId)
+                || !ACTIVE_STATUSES.contains(room.getStatus())) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "This player cannot join that room.");
         }
         room.connect(playerId);
@@ -720,7 +723,7 @@ public class MatchmakingService {
     @Transactional
     public RoomSnapshot forfeitPlayerLeaving(String roomId, UUID leavingPlayerId) {
         OnlineMatchRoom room = roomRepository.findForUpdate(roomId).orElse(null);
-        if (room == null || !room.contains(leavingPlayerId)
+        if (room == null || !room.contains(leavingPlayerId) || room.isLeft(leavingPlayerId)
                 || room.getStatus() == OnlineMatchRoom.Status.FINISHED
                 || room.getStatus() == OnlineMatchRoom.Status.CANCELLED) {
             return room == null ? null : snapshot(room);
@@ -728,6 +731,13 @@ public class MatchmakingService {
         if (room.getStatus() == OnlineMatchRoom.Status.MATCHED) {
             refundRoom(room);
             room.cancel();
+            return snapshot(roomRepository.save(room));
+        }
+
+        // A four-player departure removes that player's connection while the
+        // remaining match keeps its current board and turn progression.
+        if (room.getPlayerCount() == 4 && room.getLatestStateJson() != null) {
+            room.markLeft(leavingPlayerId);
             return snapshot(roomRepository.save(room));
         }
 
@@ -1549,6 +1559,7 @@ public class MatchmakingService {
                 .filter(value -> !value.isBlank()).map(UUID::fromString).toList();
         return new RoomSnapshot(room.getRoomId(), room.getStatus(),
                 room.getPlayerIds(), room.getPlayerIds().stream().filter(room::isConnected).toList(),
+                room.getLeftPlayerIds(),
                 room.getTurnOwnerId(), room.getStateRevision(),
                 room.getLatestStateSenderId(), room.getLatestStateJson(),
                 room.getRematchRevision(), room.getRematchRoundId(), room.getRematchRequesterId(),

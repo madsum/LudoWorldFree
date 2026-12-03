@@ -214,11 +214,39 @@ public class GameRoomWebSocketHandler extends TextWebSocketHandler {
             publishGameStateToLocal(localRoom, snapshot.latestStateSenderId(),
                     snapshot.stateRevision(), snapshot.latestStateJson());
         }
-        closeLocalRoom(roomId, localRoom, Map.of(
-                "type", "match_finished",
-                "roomId", roomId,
-                "playerId", playerId.toString(),
-                "reason", "opponent_left"));
+        if (snapshot != null && snapshot.playerIds().size() == 4
+                && snapshot.status() == com.ludoworldfree.backend.model.OnlineMatchRoom.Status.READY) {
+            Map<String, Object> event = Map.of(
+                    "type", "player_left",
+                    "roomId", roomId,
+                    "playerId", playerId.toString(),
+                    "reason", "voluntary",
+                    "revision", snapshot.stateRevision(),
+                    "leftPlayerIds", snapshot.leftPlayerIds().stream()
+                            .map(UUID::toString).toList(),
+                    "connectedPlayerIds", snapshot.connectedPlayerIds().stream()
+                            .map(UUID::toString).toList());
+            broadcast(localRoom, event);
+            removeLocalConnection(localRoom, playerId, session);
+        } else {
+            closeLocalRoom(roomId, localRoom, Map.of(
+                    "type", "match_finished",
+                    "roomId", roomId,
+                    "playerId", playerId.toString(),
+                    "reason", "opponent_left"));
+        }
+    }
+
+    private void removeLocalConnection(LocalRoom room, UUID playerId,
+                                       WebSocketSession session) {
+        synchronized (room) {
+            LocalConnection connection = room.sessions.get(playerId);
+            if (connection != null && connection.session == session) {
+                room.sessions.remove(playerId);
+            }
+        }
+        try { session.close(CloseStatus.NORMAL); }
+        catch (IOException ignored) {}
     }
 
     private void relayChatMessage(WebSocketSession session, LocalRoom localRoom,
@@ -740,11 +768,32 @@ public class GameRoomWebSocketHandler extends TextWebSocketHandler {
                 if (localRoom.sessions.isEmpty()) localRooms.remove(roomId, localRoom);
             }
         }
-        if (currentConnection) matchmakingService.disconnectPlayer(roomId, playerId);
+        if (currentConnection) {
+            RoomSnapshot snapshot = matchmakingService.disconnectPlayer(roomId, playerId);
+            if (snapshot != null && snapshot.playerIds().size() == 4
+                    && snapshot.latestStateJson() != null) {
+                Map<String, Object> event = Map.of(
+                        "type", "player_disconnected",
+                        "roomId", roomId,
+                        "playerId", playerId.toString(),
+                        "reason", "connection_lost",
+                        "revision", snapshot.stateRevision(),
+                        "leftPlayerIds", snapshot.leftPlayerIds().stream()
+                                .map(UUID::toString).toList(),
+                        "connectedPlayerIds", snapshot.connectedPlayerIds().stream()
+                                .map(UUID::toString).toList());
+                LocalRoom room = localRooms.get(roomId);
+                if (room != null) broadcast(room, event);
+                else realtimeEvents.publish(Map.of(
+                        "route", "game_room", "kind", "broadcast",
+                        "roomId", roomId, "payload", event));
+            }
+        }
     }
 
     private void broadcastRoomReady(LocalRoom room, String roomId) {
         room.readyNotified = true;
+        broadcast(room, Map.of("type", "game_started", "roomId", roomId));
         broadcast(room, Map.of("type", "room_ready", "roomId", roomId));
     }
 

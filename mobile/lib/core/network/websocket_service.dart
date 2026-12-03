@@ -131,7 +131,8 @@ class WebSocketService {
             requestCurrentGameState();
           }
           final readyCompleter = _roomReadyCompleter;
-          if (message['type'] == 'room_ready') {
+          if (message['type'] == 'room_ready' ||
+              message['type'] == 'game_started') {
             _reconnectAttempts = 0;
             final wasConnectedBefore = _hasConnectedToRoom;
             if (!_hasConnectedToRoom &&

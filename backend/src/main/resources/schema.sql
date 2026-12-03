@@ -402,6 +402,7 @@ CREATE TABLE IF NOT EXISTS online_match_rooms (
     player_b_connected BOOLEAN NOT NULL DEFAULT FALSE,
     player_c_connected BOOLEAN NOT NULL DEFAULT FALSE,
     player_d_connected BOOLEAN NOT NULL DEFAULT FALSE,
+    left_player_ids TEXT NOT NULL DEFAULT '',
     turn_owner_id UUID,
     authoritative_roll_opportunity_id INTEGER NOT NULL DEFAULT 0,
     authoritative_roll_player_id UUID,

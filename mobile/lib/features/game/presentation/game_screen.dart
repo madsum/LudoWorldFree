@@ -234,9 +234,12 @@ class _GameScreenState extends ConsumerState<GameScreen>
             mounted) {
           _showVoiceCallMessage(message['message']?.toString() ??
               'No other player is connected to receive this request.');
-        } else if (message['type'] == 'player_disconnected' ||
+        } else if (message['type'] == 'player_left' ||
+            message['type'] == 'player_disconnected' ||
             message['type'] == 'connection_lost') {
-          gameNotifier.pauseTurnTimer();
+          if (message['type'] != 'player_left') {
+            gameNotifier.pauseTurnTimer();
+          }
           final disconnectedPlayerId = _resolveDisconnectedPlayerId(
             message['playerId']?.toString(),
             gameNotifier,
@@ -247,11 +250,13 @@ class _GameScreenState extends ConsumerState<GameScreen>
               setState(
                   () => _disconnectedOnlinePlayerIds.add(disconnectedPlayerId));
             }
-            _scheduleDisconnectedOpponentForfeit(
-              disconnectedPlayerId,
-              gameNotifier,
-              webSocketService,
-            );
+            if (message['type'] != 'player_left') {
+              _scheduleDisconnectedOpponentForfeit(
+                disconnectedPlayerId,
+                gameNotifier,
+                webSocketService,
+              );
+            }
           }
           if (!mounted) return;
         } else if (message['type'] == 'connection_restored') {
