@@ -43,11 +43,7 @@ class GameNotifier extends StateNotifier<GameState> {
   bool _turnTimerDisabled = false;
   String? _onlineRoomId;
   String? _onlineLocalPlayerId;
-  LudoColor? _onlineSelectedColor;
   GameMode _onlineGameMode = GameMode.classic;
-  Map<String, LudoColor> _onlineWireColorByPlayerId = const {};
-  Map<String, String> _onlineViewColorByWireName = const {};
-  Map<String, String> _onlineWireColorByViewName = const {};
   Future<int> Function(int rollOpportunityId)? _onlineDiceRoller;
   bool _applyingRemoteState = false;
   String _currentGameId = '';
@@ -67,13 +63,11 @@ class GameNotifier extends StateNotifier<GameState> {
   void configureOnlineMatch({
     required String roomId,
     required String playerId,
-    required LudoColor selectedColor,
     GameMode gameMode = GameMode.classic,
     required Future<int> Function(int rollOpportunityId) requestDiceRoll,
   }) {
     _onlineRoomId = roomId;
     _onlineLocalPlayerId = playerId;
-    _onlineSelectedColor = selectedColor;
     _onlineGameMode = gameMode;
     _onlineDiceRoller = requestDiceRoll;
     _lastOnlineStateRevision = 0;
@@ -84,11 +78,7 @@ class GameNotifier extends StateNotifier<GameState> {
     _onlineRoomId = null;
     _onlineLocalPlayerId = null;
     _onlineDiceRoller = null;
-    _onlineSelectedColor = null;
     _onlineGameMode = GameMode.classic;
-    _onlineWireColorByPlayerId = const {};
-    _onlineViewColorByWireName = const {};
-    _onlineWireColorByViewName = const {};
     _lastOnlineStateRevision = 0;
     state = state.copyWith(clearLocalPlayerId: true);
   }
@@ -99,8 +89,7 @@ class GameNotifier extends StateNotifier<GameState> {
     if (!force && revision != null && revision <= _lastOnlineStateRevision) {
       return;
     }
-    final perspectiveJson = _mapWireColors(json, _onlineViewColorByWireName);
-    var remote = GameState.fromJson(perspectiveJson,
+    var remote = GameState.fromJson(json,
         localPlayerId: _onlineLocalPlayerId);
     if ((remote.players.length != 2 && remote.players.length != 4) ||
         remote.players.any((player) => player.isBot)) {
@@ -109,8 +98,7 @@ class GameNotifier extends StateNotifier<GameState> {
     if (revision != null) _lastOnlineStateRevision = revision;
     // Keep a pawn that has reached the finish visible if an online state
     // update carries the completed move event before its pawn snapshot catches
-    // up. The event and pawn colors have already been mapped to this client's
-    // perspective above.
+    // up. Canonical player colors are shared by all clients.
     final completedMove = remote.lastMoveEvent;
     if (completedMove?.toStep == 56) {
       remote = remote.copyWith(
@@ -169,27 +157,7 @@ class GameNotifier extends StateNotifier<GameState> {
   }
 
   Map<String, dynamic> toOnlineWireJson(GameState gameState) =>
-      _mapWireColors(gameState.toJson(), _onlineWireColorByViewName);
-
-  Map<String, dynamic> _mapWireColors(
-    Map<String, dynamic> json,
-    Map<String, String> mapping,
-  ) {
-    dynamic mapValue(dynamic value) {
-      if (value is String) return mapping[value] ?? value;
-      if (value is List) return value.map(mapValue).toList(growable: false);
-      if (value is Map) {
-        return <String, dynamic>{
-          for (final entry in value.entries)
-            (mapping[entry.key.toString()] ?? entry.key.toString()):
-                mapValue(entry.value),
-        };
-      }
-      return value;
-    }
-
-    return Map<String, dynamic>.from(mapValue(json) as Map);
-  }
+      gameState.toJson();
 
   @override
   void dispose() {
@@ -206,39 +174,6 @@ class GameNotifier extends StateNotifier<GameState> {
     GameMode? gameMode,
   }) {
     final selectedGameMode = gameMode ?? _onlineGameMode;
-    var gamePlayers = players;
-    if (isOnlineMode &&
-        (players.length == 2 || players.length == 4) &&
-        _onlineSelectedColor != null &&
-        _onlineWireColorByPlayerId.isEmpty) {
-      final local =
-          players.where((player) => player.id == _onlineLocalPlayerId);
-      if (local.isNotEmpty) {
-        final localWireColor = local.first.color;
-        final colorOffset =
-            (_onlineSelectedColor!.index - localWireColor.index) %
-                LudoColor.values.length;
-        _onlineWireColorByPlayerId = {
-          for (final player in players) player.id: player.color,
-        };
-        _onlineViewColorByWireName = {
-          for (final player in players)
-            player.color.name: LudoColor.values[
-                    (player.color.index + colorOffset) %
-                        LudoColor.values.length]
-                .name,
-        };
-        _onlineWireColorByViewName = {
-          for (final entry in _onlineViewColorByWireName.entries)
-            entry.value: entry.key,
-        };
-        gamePlayers = players
-            .map((player) => player.copyWithColor(
-                LudoColor.values[(player.color.index + colorOffset) %
-                    LudoColor.values.length]))
-            .toList(growable: false);
-      }
-    }
     _currentGameId =
         '${DateTime.now().microsecondsSinceEpoch}_${_random.nextInt(1 << 32)}';
     _botTimer?.cancel();
@@ -249,7 +184,7 @@ class GameNotifier extends StateNotifier<GameState> {
     _turnTimerPaused = false;
     _turnTimerDisabled = false;
     _sixSequenceSnapshot = null;
-    final freshPlayers = gamePlayers
+    final freshPlayers = players
         .map(
           (player) => PlayerModel.initial(
             id: player.id,

@@ -399,7 +399,6 @@ class _FriendChatDialogState extends ConsumerState<FriendChatDialog> {
       ..configureOnlineMatch(
         roomId: match.roomId,
         playerId: match.localPlayerId,
-        selectedColor: match.localColor,
         gameMode: match.gameMode,
         requestDiceRoll: webSocketService.requestDiceRoll,
       )

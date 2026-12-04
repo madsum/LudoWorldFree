@@ -590,7 +590,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     gameController.configureOnlineMatch(
       roomId: match.roomId,
       playerId: match.localPlayerId,
-      selectedColor: match.localColor,
       gameMode: match.gameMode,
       requestDiceRoll: webSocketService.requestDiceRoll,
     );
@@ -1116,12 +1115,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     return FriendRoomFlowDialog.show(
       context,
       initialRoomCode: initialRoomCode,
-      onStartMatch: (players, roomId, playerId, color, gameMode) {
+      onStartMatch: (players, roomId, playerId, _, gameMode) {
         final gameController = ref.read(gameControllerProvider.notifier);
         gameController.configureOnlineMatch(
           roomId: roomId,
           playerId: playerId,
-          selectedColor: color,
           gameMode: gameMode,
           requestDiceRoll: ref.read(webSocketServiceProvider).requestDiceRoll,
         );
@@ -1882,8 +1880,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                                                               .configureOnlineMatch(
                                                             roomId: roomId,
                                                             playerId: playerId,
-                                                            selectedColor:
-                                                                color,
                                                             gameMode:
                                                                 matchedGameMode,
                                                             requestDiceRoll: ref

@@ -25,6 +25,7 @@ import '../domain/models/ludo_color.dart';
 import '../domain/models/player_model.dart';
 import 'services/voice_call_service.dart';
 import 'controllers/game_controller.dart';
+import 'player_board_positioning.dart';
 import 'widgets/exit_game_dialog.dart';
 import 'widgets/emoji_picker_dialog.dart';
 import 'widgets/ludo_board_widget.dart';
@@ -1058,9 +1059,6 @@ class _GameScreenState extends ConsumerState<GameScreen>
     final gameNotifier = ref.read(gameControllerProvider.notifier);
     final voiceCallService = ref.watch(voiceCallServiceProvider);
     final voiceCall = voiceCallService.call;
-    final botCount = gameState.players.where((player) => player.isBot).length;
-    final isVsComputer =
-        botCount == gameState.players.length - 1 && botCount > 0;
     final isTwoPlayerMode = gameState.players.length == 2;
     final isLocalTwoPlayerMode = !gameNotifier.isOnlineMode &&
         isTwoPlayerMode &&
@@ -1069,32 +1067,17 @@ class _GameScreenState extends ConsumerState<GameScreen>
         !gameState.currentPlayer.isBot &&
         !gameState.currentPlayer.isEliminated &&
         gameState.turnPhase == GameTurnPhase.rollDice;
-    final humanIndex = gameState.players.indexWhere((player) => !player.isBot);
-    final humanColor =
-        humanIndex < 0 ? null : gameState.players[humanIndex].color;
     final localPlayerId = gameNotifier.onlineLocalPlayerId;
-    final localOnlinePlayer =
-        gameState.players.where((player) => player.id == localPlayerId);
-    final perspectiveColor =
-        gameNotifier.isOnlineMode && localOnlinePlayer.isNotEmpty
-            ? localOnlinePlayer.first.color
-            : isVsComputer && humanColor != null
-                ? humanColor
-                : gameState.players.isNotEmpty
-                    ? gameState.players[0].color
-                    : null;
-    final twoPlayerDisplayOrder = gameNotifier.isOnlineMode &&
-            localOnlinePlayer.isNotEmpty
-        ? [
-            localOnlinePlayer.first,
-            ...gameState.players.where((player) => player.id != localPlayerId),
-          ]
-        : gameState.players;
-    final boardQuarterTurns = perspectiveColor != null
-        ? (3 - perspectiveColor.index) % 4
-        : gameState.players.isNotEmpty
-            ? (3 - gameState.players[0].color.index) % 4
-            : 0;
+    final boardPositioning = PlayerBoardPositioning.forGame(
+      gameState,
+      localPlayerId: localPlayerId,
+    );
+    final twoPlayerDisplayOrder = boardPositioning.twoPlayerOrder;
+    final boardQuarterTurns = boardPositioning.quarterTurns;
+    final topLeftPlayer = boardPositioning.playerAtCorner(0);
+    final topRightPlayer = boardPositioning.playerAtCorner(1);
+    final bottomRightPlayer = boardPositioning.playerAtCorner(2);
+    final bottomLeftPlayer = boardPositioning.playerAtCorner(3);
 
     return PopScope(
       canPop: false,
@@ -1146,36 +1129,38 @@ class _GameScreenState extends ConsumerState<GameScreen>
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          if (gameState.players.isNotEmpty)
+                          if (topLeftPlayer != null)
                             _chatAttachedToPlayerCard(
-                              playerId: gameState.players[0].id,
+                              playerId: topLeftPlayer.id,
                               onBuddyRequest:
-                                  _buddyRequestFor(gameState.players[0].id),
+                                  _buddyRequestFor(topLeftPlayer.id),
                               card: PlayerInfoCard(
-                                player: gameState.players[0],
+                                player: topLeftPlayer,
                                 gameState: gameState,
-                                isCurrentTurn: gameState.currentTurnIndex == 0,
+                                isCurrentTurn: gameState.currentPlayer.id ==
+                                    topLeftPlayer.id,
                                 onRoll: () => gameNotifier.rollDice(),
                                 compact: true,
                                 showRollArrow: false,
                                 onBuddyRequest:
-                                    _buddyRequestFor(gameState.players[0].id),
+                                    _buddyRequestFor(topLeftPlayer.id),
                               ),
                             ),
-                          if (gameState.players.length > 1)
+                          if (topRightPlayer != null)
                             _chatAttachedToPlayerCard(
-                              playerId: gameState.players[1].id,
+                              playerId: topRightPlayer.id,
                               onBuddyRequest:
-                                  _buddyRequestFor(gameState.players[1].id),
+                                  _buddyRequestFor(topRightPlayer.id),
                               card: PlayerInfoCard(
-                                player: gameState.players[1],
+                                player: topRightPlayer,
                                 gameState: gameState,
-                                isCurrentTurn: gameState.currentTurnIndex == 1,
+                                isCurrentTurn: gameState.currentPlayer.id ==
+                                    topRightPlayer.id,
                                 onRoll: () => gameNotifier.rollDice(),
                                 compact: true,
                                 showRollArrow: false,
                                 onBuddyRequest:
-                                    _buddyRequestFor(gameState.players[1].id),
+                                    _buddyRequestFor(topRightPlayer.id),
                               ),
                             ),
                         ],
@@ -1295,40 +1280,40 @@ class _GameScreenState extends ConsumerState<GameScreen>
                         : Row(
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
-                              if (gameState.players.length > 3)
+                              if (bottomLeftPlayer != null)
                                 _chatAttachedToPlayerCard(
-                                  playerId: gameState.players[3].id,
+                                  playerId: bottomLeftPlayer.id,
                                   showChatButton: true,
                                   indicatorsAboveCard: true,
                                   onBuddyRequest:
-                                      _buddyRequestFor(gameState.players[3].id),
+                                      _buddyRequestFor(bottomLeftPlayer.id),
                                   card: PlayerInfoCard(
-                                    player: gameState.players[3],
+                                    player: bottomLeftPlayer,
                                     gameState: gameState,
-                                    isCurrentTurn:
-                                        gameState.currentTurnIndex == 3,
+                                    isCurrentTurn: gameState.currentPlayer.id ==
+                                        bottomLeftPlayer.id,
                                     onRoll: () => gameNotifier.rollDice(),
                                     compact: true,
-                                    onBuddyRequest: _buddyRequestFor(
-                                        gameState.players[3].id),
+                                    onBuddyRequest:
+                                        _buddyRequestFor(bottomLeftPlayer.id),
                                     showRollArrow: false,
                                   ),
                                 ),
-                              if (gameState.players.length > 2)
+                              if (bottomRightPlayer != null)
                                 _chatAttachedToPlayerCard(
-                                  playerId: gameState.players[2].id,
+                                  playerId: bottomRightPlayer.id,
                                   indicatorsAboveCard: true,
                                   onBuddyRequest:
-                                      _buddyRequestFor(gameState.players[2].id),
+                                      _buddyRequestFor(bottomRightPlayer.id),
                                   card: PlayerInfoCard(
-                                    player: gameState.players[2],
+                                    player: bottomRightPlayer,
                                     gameState: gameState,
-                                    isCurrentTurn:
-                                        gameState.currentTurnIndex == 2,
+                                    isCurrentTurn: gameState.currentPlayer.id ==
+                                        bottomRightPlayer.id,
                                     onRoll: () => gameNotifier.rollDice(),
                                     compact: true,
-                                    onBuddyRequest: _buddyRequestFor(
-                                        gameState.players[2].id),
+                                    onBuddyRequest:
+                                        _buddyRequestFor(bottomRightPlayer.id),
                                     showRollArrow: false,
                                   ),
                                 ),

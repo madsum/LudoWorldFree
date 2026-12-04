@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mobile/features/game/domain/models/ludo_color.dart';
 import 'package:mobile/features/game/domain/models/player_model.dart';
 import 'package:mobile/features/game/presentation/controllers/game_controller.dart';
+import 'package:mobile/features/game/presentation/player_board_positioning.dart';
 
 List<PlayerModel> _players(LudoColor firstColor, LudoColor secondColor) => [
       PlayerModel.initial(
@@ -20,14 +21,12 @@ List<PlayerModel> _players(LudoColor firstColor, LudoColor secondColor) => [
 
 GameNotifier _startClient({
   required String localPlayerId,
-  required LudoColor selectedColor,
   required List<PlayerModel> roomPlayers,
 }) {
   final notifier = GameNotifier();
   notifier.configureOnlineMatch(
     roomId: 'room',
     playerId: localPlayerId,
-    selectedColor: selectedColor,
     requestDiceRoll: (_) async => 6,
   );
   notifier.startNewGame(players: roomPlayers);
@@ -35,35 +34,28 @@ GameNotifier _startClient({
 }
 
 void main() {
-  group('online local-player perspective', () {
-    test('both Blue selections stay Blue on their own devices', () {
+  group('online local-player positioning', () {
+    test('both clients preserve the canonical player colors', () {
       final canonicalPlayers = _players(LudoColor.blue, LudoColor.green);
       final playerA = _startClient(
         localPlayerId: 'player-a',
-        selectedColor: LudoColor.blue,
         roomPlayers: canonicalPlayers,
       );
       final playerB = _startClient(
         localPlayerId: 'player-b',
-        selectedColor: LudoColor.blue,
         roomPlayers: canonicalPlayers,
       );
       addTearDown(playerA.dispose);
       addTearDown(playerB.dispose);
 
       for (final client in [playerA, playerB]) {
-        expect(
-          client.currentState.players
-              .singleWhere((player) => player.id == client.onlineLocalPlayerId)
-              .color,
-          LudoColor.blue,
+        expect(client.currentState.players.map((player) => player.color),
+            [LudoColor.blue, LudoColor.green]);
+        final layout = PlayerBoardPositioning.forGame(
+          client.currentState,
+          localPlayerId: client.onlineLocalPlayerId,
         );
-        expect(
-          client.currentState.players
-              .singleWhere((player) => player.id != client.onlineLocalPlayerId)
-              .color,
-          LudoColor.green,
-        );
+        expect(layout.playerAtCorner(3)?.id, client.onlineLocalPlayerId);
       }
 
       final wire = playerB.toOnlineWireJson(playerB.currentState);
@@ -73,16 +65,14 @@ void main() {
       expect(localWirePlayer['color'], 'green');
     });
 
-    test('Blue and Red selections render as opposite local seats', () {
+    test('each client rotates seats while retaining canonical colors', () {
       final canonicalPlayers = _players(LudoColor.red, LudoColor.yellow);
       final playerA = _startClient(
         localPlayerId: 'player-a',
-        selectedColor: LudoColor.red,
         roomPlayers: canonicalPlayers,
       );
       final playerB = _startClient(
         localPlayerId: 'player-b',
-        selectedColor: LudoColor.blue,
         roomPlayers: canonicalPlayers,
       );
       addTearDown(playerA.dispose);
@@ -90,14 +80,19 @@ void main() {
 
       expect(playerA.currentState.players[0].color, LudoColor.red);
       expect(playerA.currentState.players[1].color, LudoColor.yellow);
-      expect(playerB.currentState.players[1].color, LudoColor.blue);
-      expect(playerB.currentState.players[0].color, LudoColor.green);
+      expect(playerB.currentState.players[0].color, LudoColor.red);
+      expect(playerB.currentState.players[1].color, LudoColor.yellow);
 
-      // GameScreen rotates each selected color to board corner 3 (bottom-left).
-      for (final localColor in [LudoColor.red, LudoColor.blue]) {
-        final quarterTurns = (3 - localColor.index) % 4;
-        expect((localColor.index + quarterTurns) % 4, 3);
-        expect(((localColor.index + 2) % 4 + quarterTurns) % 4, 1);
+      for (final client in [playerA, playerB]) {
+        final layout = PlayerBoardPositioning.forGame(
+          client.currentState,
+          localPlayerId: client.onlineLocalPlayerId,
+        );
+        expect(layout.playerAtCorner(3)?.id, client.onlineLocalPlayerId);
+        expect(
+          client.currentState.players.map((player) => player.color),
+          [LudoColor.red, LudoColor.yellow],
+        );
       }
     });
   });
