@@ -241,6 +241,19 @@ class GameNotifier extends StateNotifier<GameState> {
     _beginRollOpportunity();
   }
 
+  /// Restarts the completed match using its existing mode and player setup.
+  ///
+  /// Passing the mode explicitly is important for local games: the notifier's
+  /// online default is Classic, which does not describe a Vs Computer match.
+  void replayCurrentGame() {
+    final previousGame = state;
+    if (previousGame.players.isEmpty) return;
+    startNewGame(
+      players: previousGame.players,
+      gameMode: previousGame.gameMode,
+    );
+  }
+
   /// Rolls the 6-sided dice with 3D animation simulation
   Future<void> rollDice({bool automatic = false}) async {
     if (_isDisposed ||

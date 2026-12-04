@@ -548,7 +548,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
       });
       _restartingForRematch = true;
       try {
-        gameNotifier.startNewGame(players: gameState.players);
+        gameNotifier.replayCurrentGame();
       } finally {
         _restartingForRematch = false;
       }
@@ -1374,9 +1374,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
                             _hasTriggeredGameOverAd = false;
                             _readyToShowVictoryDialog = false;
                           });
-                          gameNotifier.startNewGame(
-                            players: gameState.players,
-                          );
+                          gameNotifier.replayCurrentGame();
                         },
                         onExitToLobby: () => unawaited(_returnHomeToLobby()),
                       ),
