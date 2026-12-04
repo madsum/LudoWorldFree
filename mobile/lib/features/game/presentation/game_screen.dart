@@ -1059,6 +1059,8 @@ class _GameScreenState extends ConsumerState<GameScreen>
     final gameNotifier = ref.read(gameControllerProvider.notifier);
     final voiceCallService = ref.watch(voiceCallServiceProvider);
     final voiceCall = voiceCallService.call;
+    final botCount = gameState.players.where((player) => player.isBot).length;
+    final isVsComputer = botCount > 0 && botCount == gameState.players.length - 1;
     final isTwoPlayerMode = gameState.players.length == 2;
     final isLocalTwoPlayerMode = !gameNotifier.isOnlineMode &&
         isTwoPlayerMode &&
@@ -1118,7 +1120,13 @@ class _GameScreenState extends ConsumerState<GameScreen>
                   if (!gameState.isGameOver) const SizedBox(height: 10),
 
                   if (!isTwoPlayerMode && !gameState.isGameOver)
-                    _buildBackButtonRow(context, audioService),
+                    _buildBackButtonRow(
+                      context,
+                      audioService,
+                      showStopDiceTimer: isVsComputer,
+                      diceTimerStopped: gameState.turnTimerDisabled,
+                      onStopDiceTimer: gameNotifier.stopAutomaticRollTimer,
+                    ),
 
                   if (!isTwoPlayerMode)
                     Padding(
@@ -1168,7 +1176,13 @@ class _GameScreenState extends ConsumerState<GameScreen>
                     ),
 
                   if (isTwoPlayerMode && !gameState.isGameOver)
-                    _buildBackButtonRow(context, audioService),
+                    _buildBackButtonRow(
+                      context,
+                      audioService,
+                      showStopDiceTimer: isVsComputer,
+                      diceTimerStopped: gameState.turnTimerDisabled,
+                      onStopDiceTimer: gameNotifier.stopAutomaticRollTimer,
+                    ),
 
                   // Main Interactive Ludo Board
                   Expanded(
@@ -1390,8 +1404,11 @@ class _GameScreenState extends ConsumerState<GameScreen>
 
   Widget _buildBackButtonRow(
     BuildContext context,
-    GameAudioService audioService,
-  ) =>
+    GameAudioService audioService, {
+    required bool showStopDiceTimer,
+    required bool diceTimerStopped,
+    required VoidCallback onStopDiceTimer,
+  }) =>
       Padding(
         padding: const EdgeInsets.fromLTRB(12, 0, 12, 2),
         child: SizedBox(
@@ -1402,7 +1419,13 @@ class _GameScreenState extends ConsumerState<GameScreen>
                 onPressed: () => _confirmExitDialog(context),
               ),
               const Spacer(),
-              _buildAudioButtons(context, audioService),
+              _buildAudioButtons(
+                context,
+                audioService,
+                showStopDiceTimer: showStopDiceTimer,
+                diceTimerStopped: diceTimerStopped,
+                onStopDiceTimer: onStopDiceTimer,
+              ),
             ],
           ),
         ),
@@ -1410,8 +1433,11 @@ class _GameScreenState extends ConsumerState<GameScreen>
 
   Widget _buildAudioButtons(
     BuildContext context,
-    GameAudioService audioService,
-  ) =>
+    GameAudioService audioService, {
+    required bool showStopDiceTimer,
+    required bool diceTimerStopped,
+    required VoidCallback onStopDiceTimer,
+  }) =>
       Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -1434,6 +1460,18 @@ class _GameScreenState extends ConsumerState<GameScreen>
             onPressed: () =>
                 unawaited(MusicVolumeSheet.show(context, audioService)),
           ),
+          if (showStopDiceTimer) ...[
+            const SizedBox(width: 8),
+            _FloatingAudioButton(
+              tooltip: diceTimerStopped
+                  ? 'Automatic dice timer stopped'
+                  : 'Stop automatic dice timer',
+              icon: Icons.casino_rounded,
+              iconAsset: 'assets/images/stop-timer.webp',
+              isEnabled: !diceTimerStopped,
+              onPressed: onStopDiceTimer,
+            ),
+          ],
           const SizedBox(width: 8),
           _FloatingAudioButton(
             tooltip: 'Gameplay music: ${audioService.gameMusicTrack.label}',
@@ -2391,7 +2429,7 @@ class _FloatingAudioButton extends StatelessWidget {
                       width: 21,
                       height: 21,
                       fit: BoxFit.contain,
-                      color: AppColors.gold,
+                      color: isEnabled ? AppColors.gold : Colors.white54,
                       colorBlendMode: BlendMode.srcIn,
                     ),
             ),

@@ -718,10 +718,10 @@ class GameNotifier extends StateNotifier<GameState> {
 
     if (isOnlineMode && state.currentPlayer.id != _onlineLocalPlayerId) return;
 
-    if (_turnTimerPaused || _turnTimerDisabled) return;
+    if (_turnTimerPaused) return;
     if (state.isCurrentPlayerBot) {
       _checkBotTurn();
-    } else {
+    } else if (!_turnTimerDisabled) {
       _scheduleTurnTimeout(_activeTurnDuration);
     }
   }
@@ -752,6 +752,8 @@ class GameNotifier extends StateNotifier<GameState> {
           state.turnPhase != GameTurnPhase.rollDice ||
           state.isGameOver ||
           _turnTimerPaused ||
+          _turnTimerDisabled ||
+          state.turnTimerDisabled ||
           _isTurnProcessing) {
         return;
       }
@@ -769,7 +771,9 @@ class GameNotifier extends StateNotifier<GameState> {
         state.currentPlayer.id != playerId ||
         state.rollOpportunityId != opportunityId ||
         state.turnPhase != GameTurnPhase.rollDice ||
-        state.isGameOver) {
+        state.isGameOver ||
+        _turnTimerDisabled ||
+        state.turnTimerDisabled) {
       return;
     }
 
@@ -1046,6 +1050,8 @@ class GameNotifier extends StateNotifier<GameState> {
           state.turnPhase != GameTurnPhase.selectPawn ||
           state.isGameOver ||
           _turnTimerPaused ||
+          _turnTimerDisabled ||
+          state.turnTimerDisabled ||
           _isTurnProcessing) {
         return;
       }
@@ -1141,11 +1147,14 @@ class GameNotifier extends StateNotifier<GameState> {
     }
     if (!_turnTimerPaused) {
       if (!state.turnTimerPaused &&
-          !state.turnTimerDisabled &&
           state.turnPhase == GameTurnPhase.rollDice &&
           !state.isGameOver &&
           !(isOnlineMode && state.currentPlayer.id != _onlineLocalPlayerId)) {
-        _scheduleTurnTimeout(_activeTurnDuration);
+        if (state.isCurrentPlayerBot) {
+          _checkBotTurn();
+        } else if (!state.turnTimerDisabled) {
+          _scheduleTurnTimeout(_activeTurnDuration);
+        }
       }
       return;
     }
@@ -1164,22 +1173,30 @@ class GameNotifier extends StateNotifier<GameState> {
       }
       return;
     }
-    if (state.turnTimerDisabled || state.turnPhase != GameTurnPhase.rollDice) {
+    if (state.turnPhase != GameTurnPhase.rollDice) {
       return;
     }
     if (state.isCurrentPlayerBot) {
       _checkBotTurn();
+    } else if (state.turnTimerDisabled) {
+      return;
     } else {
       _scheduleTurnTimeout(_turnTimeRemaining);
     }
   }
 
   void disableTurnTimerForFriendlyChat() {
-    if (!isOnlineMode || state.isGameOver || _turnTimerDisabled) return;
+    if (!isOnlineMode) return;
+    stopAutomaticRollTimer();
+  }
+
+  /// Stops timed automatic rolls for every turn for the rest of this game.
+  /// Bot turns remain playable; only their AI actions can advance them.
+  void stopAutomaticRollTimer() {
+    if (state.isGameOver || _turnTimerDisabled) return;
     _turnTimerDisabled = true;
     _cancelTurnTimer();
     _cancelPawnSelectionTimer();
-    _botTimer?.cancel();
     if (_isDisposed) return;
     state = state.copyWith(
       turnTimerDisabled: true,

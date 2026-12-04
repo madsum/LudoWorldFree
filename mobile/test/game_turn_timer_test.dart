@@ -49,6 +49,45 @@ void main() {
     expect(notifier.state.playerDiceValues['red'], isNotNull);
   });
 
+  test('stopping the timer prevents auto-roll and leaves manual rolls enabled',
+      () async {
+    final notifier = GameNotifier();
+    addTearDown(notifier.dispose);
+    notifier.startNewGame(players: _players());
+
+    notifier.stopAutomaticRollTimer();
+    expect(notifier.state.turnTimerDisabled, isTrue);
+    expect(notifier.toOnlineWireJson(notifier.state)['turnTimerDisabled'], true);
+
+    await Future<void>.delayed(
+      GameNotifier.turnDuration + const Duration(milliseconds: 250),
+    );
+
+    expect(notifier.state.players.every((player) => player.missedTurns == 0),
+        isTrue);
+    expect(notifier.state.playerDiceValues, isEmpty);
+
+    await notifier.rollDice();
+    expect(notifier.state.playerDiceValues['red'], isNotNull);
+    expect(notifier.state.turnTimerDisabled, isTrue);
+  });
+
+  test('stopping the timer does not interrupt a dice animation in progress',
+      () async {
+    final notifier = GameNotifier();
+    addTearDown(notifier.dispose);
+    notifier.startNewGame(players: _players());
+
+    final roll = notifier.rollDice();
+    expect(notifier.state.isDiceRolling, isTrue);
+    notifier.stopAutomaticRollTimer();
+
+    expect(notifier.state.isDiceRolling, isTrue);
+    await roll;
+    expect(notifier.state.playerDiceValues['red'], isNotNull);
+    expect(notifier.state.turnTimerDisabled, isTrue);
+  });
+
   test('pausing and resuming preserves the remaining turn time', () async {
     final notifier = GameNotifier();
     addTearDown(notifier.dispose);
