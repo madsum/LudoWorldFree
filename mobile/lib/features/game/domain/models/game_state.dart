@@ -88,6 +88,22 @@ class GameState {
   bool get isLocalPlayerTurn =>
       localPlayerId == null || currentPlayer.id == localPlayerId;
 
+  /// Whether [playerId] owns the complete current turn, from the roll through
+  /// pawn selection and movement animation. A first-kill result is committed
+  /// before its capture animation finishes, so keep that turn active while the
+  /// move is still animating.
+  bool isTurnActiveForPlayer(String playerId) {
+    if (players.isEmpty ||
+        currentTurnIndex < 0 ||
+        currentTurnIndex >= players.length) {
+      return false;
+    }
+    final player = currentPlayer;
+    return player.id == playerId &&
+        !player.isEliminated &&
+        (!isGameOver || turnPhase == GameTurnPhase.animating);
+  }
+
   /// Recomputes the selectable pawns from the active player and die result.
   /// The serialized [movablePawns] list is useful for syncing older clients,
   /// but can be stale or incomplete in an online state update. Keep the board,

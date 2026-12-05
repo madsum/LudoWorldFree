@@ -1065,10 +1065,6 @@ class _GameScreenState extends ConsumerState<GameScreen>
     final isLocalTwoPlayerMode = !gameNotifier.isOnlineMode &&
         isTwoPlayerMode &&
         gameState.players.every((player) => !player.isBot);
-    final isPlayerRollTurn = !gameState.isGameOver &&
-        !gameState.currentPlayer.isBot &&
-        !gameState.currentPlayer.isEliminated &&
-        gameState.turnPhase == GameTurnPhase.rollDice;
     final localPlayerId = gameNotifier.onlineLocalPlayerId;
     final boardPositioning = PlayerBoardPositioning.forGame(
       gameState,
@@ -1250,9 +1246,9 @@ class _GameScreenState extends ConsumerState<GameScreen>
                                     onRoll: () => gameNotifier.rollDice(),
                                     twoPlayerLayout: true,
                                     showPlayerDot: isLocalTwoPlayerMode,
-                                    showRollArrow: isPlayerRollTurn &&
-                                        gameState.currentPlayer.id ==
-                                            twoPlayerDisplayOrder[0].id,
+                                    showRollArrow: gameState
+                                        .isTurnActiveForPlayer(
+                                            twoPlayerDisplayOrder[0].id),
                                     rollArrowPointsUp: false,
                                     onBuddyRequest: _buddyRequestFor(
                                         twoPlayerDisplayOrder[0].id),
@@ -1281,9 +1277,9 @@ class _GameScreenState extends ConsumerState<GameScreen>
                                     onRoll: () => gameNotifier.rollDice(),
                                     twoPlayerLayout: true,
                                     showPlayerDot: isLocalTwoPlayerMode,
-                                    showRollArrow: isPlayerRollTurn &&
-                                        gameState.currentPlayer.id ==
-                                            twoPlayerDisplayOrder[1].id,
+                                    showRollArrow: gameState
+                                        .isTurnActiveForPlayer(
+                                            twoPlayerDisplayOrder[1].id),
                                     onBuddyRequest: _buddyRequestFor(
                                         twoPlayerDisplayOrder[1].id),
                                   ),
@@ -1641,11 +1637,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
 
     if (gameNotifier.currentState.players.length == 4) {
       final gameState = gameNotifier.currentState;
-      final isRollTurn = !gameState.isGameOver &&
-          gameState.turnPhase == GameTurnPhase.rollDice &&
-          !gameState.currentPlayer.isBot &&
-          !gameState.currentPlayer.isEliminated &&
-          gameState.currentPlayer.id == playerId;
+      final isTurnActive = gameState.isTurnActiveForPlayer(playerId);
       final indicatorWidth = math.min(
         210.0,
         (MediaQuery.sizeOf(context).width - 32) / 2,
@@ -1670,7 +1662,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
           children: [
             SizedBox(
               width: 44,
-              child: isRollTurn
+              child: isTurnActive
                   ? _TurnRollArrow(
                       pointsDown: indicatorsAboveCard,
                       isLocalTurn: playerId == gameNotifier.onlineLocalPlayerId,

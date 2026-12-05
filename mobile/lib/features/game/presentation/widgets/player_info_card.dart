@@ -94,10 +94,7 @@ class _PlayerInfoCardState extends State<PlayerInfoCard>
   }
 
   void _syncPulse() {
-    if (widget.isCurrentTurn &&
-        !widget.player.isEliminated &&
-        !widget.gameState.isGameOver &&
-        widget.gameState.turnPhase == GameTurnPhase.rollDice) {
+    if (widget.gameState.isTurnActiveForPlayer(widget.player.id)) {
       _turnPulse.repeat(reverse: true);
     } else {
       _turnPulse.stop();
