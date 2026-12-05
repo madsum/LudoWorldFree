@@ -57,7 +57,9 @@ class GameEngine {
       if (safeGlobalTiles.contains(targetGlobalTile)) return false;
     }
     return player.pawns.any((other) =>
-        other.id != pawn.id && other.isOnBoard && other.stepCount == targetStep);
+        other.id != pawn.id &&
+        other.isOnBoard &&
+        other.stepCount == targetStep);
   }
 
   /// Validates a move against the current pawn position and exact finish rule.
@@ -76,7 +78,8 @@ class GameEngine {
     required LudoColor currentPlayerColor,
     required int targetStep,
   }) {
-    if (targetStep < 0 || targetStep > 50) return null; // Only main track allows capture
+    if (targetStep < 0 || targetStep > 50)
+      return null; // Only main track allows capture
 
     final targetGlobalIndex =
         (currentPlayerColor.actualEntryTrackIndex + targetStep) % 52;
@@ -85,10 +88,12 @@ class GameEngine {
     if (safeGlobalTiles.contains(targetGlobalIndex)) return null;
 
     for (final player in players) {
-      if (player.color == currentPlayerColor) continue;
+      if (player.isEliminated || player.color == currentPlayerColor) continue;
 
       final opponentPawnsOnTile = player.pawns.where((p) {
-        return !p.isYard && !p.isFinished && p.globalTileIndex == targetGlobalIndex;
+        return !p.isYard &&
+            !p.isFinished &&
+            p.globalTileIndex == targetGlobalIndex;
       }).toList();
 
       // Can capture if there's exactly 1 opponent pawn on non-safe tile

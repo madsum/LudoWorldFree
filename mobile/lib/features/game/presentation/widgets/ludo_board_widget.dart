@@ -135,6 +135,15 @@ class _LudoBoardWidgetState extends State<LudoBoardWidget>
   /// Synchronizes logical GameState positions with Visual Animated Positions
   void _syncVisualStepsWithGameState({required bool isInitial}) {
     for (final player in widget.gameState.players) {
+      if (player.isEliminated) {
+        for (final pawn in player.pawns) {
+          final key = '${pawn.color.name}_${pawn.id}';
+          _activeControllers.remove(key)?.dispose();
+          _animationPaths.remove(key);
+          _visualSteps.remove(key);
+        }
+        continue;
+      }
       for (final pawn in player.pawns) {
         final key = '${pawn.color.name}_${pawn.id}';
         final targetStep = pawn.stepCount;
@@ -156,9 +165,8 @@ class _LudoBoardWidgetState extends State<LudoBoardWidget>
             // animation endpoints. A cached visual step can be stale when a
             // remote state update arrives during a previous animation; using
             // it here can make one roll appear to cover extra squares.
-            final fromStep = eventMatchesPawn
-                ? moveEvent.fromStep
-                : currentVisualStep;
+            final fromStep =
+                eventMatchesPawn ? moveEvent.fromStep : currentVisualStep;
             _visualSteps[key] = fromStep;
             _startPawnMovementAnimation(
               key: key,
@@ -560,6 +568,7 @@ class _LudoBoardWidgetState extends State<LudoBoardWidget>
     final Map<String, List<Map<String, dynamic>>> staticTileOccupants = {};
 
     for (final player in widget.gameState.players) {
+      if (player.isEliminated) continue;
       for (final pawn in player.pawns) {
         final key = '${pawn.color.name}_${pawn.id}';
         if (pawn.isFinished) {

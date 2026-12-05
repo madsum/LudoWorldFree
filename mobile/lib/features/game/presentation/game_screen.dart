@@ -459,7 +459,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
 
         // First-kill results require acknowledgement before showing the ad.
         if (next.isGameOver && !_hasTriggeredGameOverAd) {
-          if (next.gameMode == GameMode.firstKill) {
+          if (next.gameMode == GameMode.firstKill && !next.isExitForfeit) {
             if (!_firstKillResultDialogShowing) {
               unawaited(_showFirstKillResultDialog(next));
             }
@@ -1060,7 +1060,8 @@ class _GameScreenState extends ConsumerState<GameScreen>
     final voiceCallService = ref.watch(voiceCallServiceProvider);
     final voiceCall = voiceCallService.call;
     final botCount = gameState.players.where((player) => player.isBot).length;
-    final isVsComputer = botCount > 0 && botCount == gameState.players.length - 1;
+    final isVsComputer =
+        botCount > 0 && botCount == gameState.players.length - 1;
     final isTwoPlayerMode = gameState.players.length == 2;
     final isLocalTwoPlayerMode = !gameNotifier.isOnlineMode &&
         isTwoPlayerMode &&
@@ -1246,8 +1247,8 @@ class _GameScreenState extends ConsumerState<GameScreen>
                                     onRoll: () => gameNotifier.rollDice(),
                                     twoPlayerLayout: true,
                                     showPlayerDot: isLocalTwoPlayerMode,
-                                    showRollArrow: gameState
-                                        .isTurnActiveForPlayer(
+                                    showRollArrow:
+                                        gameState.isTurnActiveForPlayer(
                                             twoPlayerDisplayOrder[0].id),
                                     rollArrowPointsUp: false,
                                     onBuddyRequest: _buddyRequestFor(
@@ -1277,8 +1278,8 @@ class _GameScreenState extends ConsumerState<GameScreen>
                                     onRoll: () => gameNotifier.rollDice(),
                                     twoPlayerLayout: true,
                                     showPlayerDot: isLocalTwoPlayerMode,
-                                    showRollArrow: gameState
-                                        .isTurnActiveForPlayer(
+                                    showRollArrow:
+                                        gameState.isTurnActiveForPlayer(
                                             twoPlayerDisplayOrder[1].id),
                                     onBuddyRequest: _buddyRequestFor(
                                         twoPlayerDisplayOrder[1].id),
@@ -1386,7 +1387,9 @@ class _GameScreenState extends ConsumerState<GameScreen>
                           });
                           gameNotifier.replayCurrentGame();
                         },
-                        onExitToLobby: () => unawaited(_returnHomeToLobby()),
+                        onExitToLobby: () => unawaited(gameNotifier.isOnlineMode
+                            ? _leaveOnlineGame()
+                            : _returnHomeToLobby()),
                       ),
                     ],
                   ),
@@ -2160,7 +2163,10 @@ class _GameScreenState extends ConsumerState<GameScreen>
       onYes: () {
         final gameNotifier = ref.read(gameControllerProvider.notifier);
         if (gameNotifier.isOnlineMode) {
-          if (gameNotifier.forfeitHumanPlayer()) return;
+          final forfeited = gameNotifier.forfeitHumanPlayer();
+          if (forfeited && gameNotifier.currentState.players.length == 2) {
+            return;
+          }
           unawaited(_leaveOnlineGame());
           return;
         }
@@ -2174,6 +2180,15 @@ class _GameScreenState extends ConsumerState<GameScreen>
   Future<void> _leaveOnlineGame() async {
     final gameNotifier = ref.read(gameControllerProvider.notifier);
     await ref.read(gameAudioServiceProvider).stopAllAudio();
+    final localPlayerId = gameNotifier.onlineLocalPlayerId;
+    if (gameNotifier.currentState.players.length == 4 &&
+        localPlayerId != null &&
+        gameNotifier.currentState.players.any(
+            (player) => player.id == localPlayerId && player.isEliminated)) {
+      ref.read(webSocketServiceProvider).sendGameState(
+            gameNotifier.toOnlineWireJson(gameNotifier.currentState),
+          );
+    }
     await ref.read(webSocketServiceProvider).leaveRoom();
     final playerId = ref.read(authControllerProvider).user?.id;
     if (playerId != null) unawaited(_cancelOnlineMatch(playerId));

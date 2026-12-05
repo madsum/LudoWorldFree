@@ -692,6 +692,7 @@ public class MatchmakingService {
             next.put("turnTimerPaused", false);
             next.put("turnTimerRemainingMilliseconds", 0);
             next.put("isGameOver", true);
+            next.put("isExitForfeit", true);
             next.put("statusMessage", winner.path("name").asText("Opponent")
                     + " wins by forfeit!");
             ArrayNode winnerIds = next.withArray("winnerIds");
@@ -733,9 +734,26 @@ public class MatchmakingService {
             return snapshot(roomRepository.save(room));
         }
 
-        // A four-player departure removes that player's connection while the
-        // remaining match keeps its current board and turn progression.
+        // A four-player departure records the player as inactive, removes their
+        // pawns in the client view, and advances the turn when they owned it.
         if (room.getPlayerCount() == 4 && room.getLatestStateJson() != null) {
+            try {
+                String stateJson = createFourPlayerExitState(
+                        objectMapper.readTree(room.getLatestStateJson()), leavingPlayerId);
+                if (stateJson != null) {
+                    JsonNode next = objectMapper.readTree(stateJson);
+                    UUID nextTurnOwner = activePlayerId(next);
+                    room.markLeft(leavingPlayerId);
+                    room.recordState(leavingPlayerId, nextTurnOwner, stateJson);
+                    stateEventRepository.save(new OnlineMatchStateEvent(
+                            roomId, room.getStateRevision(), leavingPlayerId, stateJson));
+                    roomRepository.save(room);
+                    return snapshot(room);
+                }
+            } catch (Exception exception) {
+                log.warn("Could not record four-player exit for {} in room {}: {}",
+                        leavingPlayerId, roomId, exception.getMessage());
+            }
             room.markLeft(leavingPlayerId);
             return snapshot(roomRepository.save(room));
         }
@@ -797,6 +815,7 @@ public class MatchmakingService {
         next.put("turnTimerPaused", false);
         next.put("turnTimerRemainingMilliseconds", 0);
         next.put("isGameOver", true);
+        next.put("isExitForfeit", true);
         next.put("statusMessage", winner.path("name").asText("Opponent")
                 + " wins by forfeit!");
         ArrayNode winnerIds = next.withArray("winnerIds");
@@ -809,6 +828,112 @@ public class MatchmakingService {
         }
         if (!winnerAlreadyRecorded) winnerIds.add(winnerId.toString());
         return objectMapper.writeValueAsString(next);
+    }
+
+    private String createFourPlayerExitState(JsonNode latest, UUID leavingPlayerId)
+            throws Exception {
+        if (!(latest.deepCopy() instanceof ObjectNode next)
+                || !next.path("players").isArray()
+                || next.path("players").size() != 4
+                || next.path("isGameOver").asBoolean()) return null;
+
+        ArrayNode players = (ArrayNode) next.path("players");
+        int leavingIndex = -1;
+        int currentIndex = next.path("currentTurnIndex").asInt(-1);
+        int eliminationOrder = 1;
+        for (int index = 0; index < players.size(); index++) {
+            JsonNode player = players.get(index);
+            if (player.path("isEliminated").asBoolean()) eliminationOrder++;
+            if (leavingPlayerId.toString().equals(player.path("id").asText())) {
+                leavingIndex = index;
+            }
+        }
+        if (leavingIndex < 0 || players.get(leavingIndex).path("isEliminated").asBoolean()) {
+            return null;
+        }
+        ((ObjectNode) players.get(leavingIndex)).put("isEliminated", true);
+        ((ObjectNode) players.get(leavingIndex)).put("eliminationOrder", eliminationOrder);
+
+        int remaining = 0;
+        int lastActiveIndex = -1;
+        for (int index = 0; index < players.size(); index++) {
+            JsonNode player = players.get(index);
+            if (!player.path("isEliminated").asBoolean() && !allPawnsFinished(player)) {
+                remaining++;
+                lastActiveIndex = index;
+            }
+        }
+        ArrayNode winnerIds = next.withArray("winnerIds");
+        boolean gameOver = remaining <= 1;
+        boolean currentPlayerLeft = currentIndex == leavingIndex;
+        int nextIndex = currentIndex;
+        if (remaining == 1) {
+            nextIndex = lastActiveIndex;
+            JsonNode winner = players.get(nextIndex);
+            String winnerId = winner.path("id").asText();
+            if (!containsText(winnerIds, winnerId)) winnerIds.add(winnerId);
+            ((ObjectNode) winner).put("rank", winnerIds.size());
+            next.put("statusMessage", winner.path("name").asText("Player")
+                    + " wins by forfeit!");
+        } else if (currentPlayerLeft && remaining > 1) {
+            nextIndex = nextActivePlayerIndex(players, leavingIndex);
+            next.put("statusMessage", players.get(nextIndex).path("name").asText("Player")
+                    + " takes the next turn.");
+        } else {
+            next.put("statusMessage", players.get(leavingIndex).path("name").asText("Player")
+                    + " left the game.");
+        }
+
+        next.put("currentTurnIndex", nextIndex);
+        next.put("isGameOver", gameOver);
+        next.put("isExitForfeit", gameOver);
+        next.put("isDiceRolling", false);
+        next.put("turnTimerPaused", false);
+        if (gameOver) {
+            next.put("turnPhase", "turnEnded");
+            next.put("turnTimerRemainingMilliseconds", 0);
+        } else if (currentPlayerLeft) {
+            next.put("turnPhase", "rollDice");
+            next.putNull("diceValue");
+            next.putArray("movablePawns");
+            next.put("consecutiveSixes", 0);
+            next.put("rollOpportunityId", next.path("rollOpportunityId").asInt(0) + 1);
+            next.put("turnTimerRemainingMilliseconds",
+                    next.path("turnTimerDisabled").asBoolean() ? 0 : 15000);
+        }
+        return objectMapper.writeValueAsString(next);
+    }
+
+    private boolean allPawnsFinished(JsonNode player) {
+        JsonNode pawns = player.path("pawns");
+        if (!pawns.isArray() || pawns.isEmpty()) return false;
+        for (JsonNode pawn : pawns) {
+            if (pawn.path("stepCount").asInt(-1) != 56) return false;
+        }
+        return true;
+    }
+
+    private int nextActivePlayerIndex(ArrayNode players, int currentIndex) {
+        List<String> colors = List.of("red", "green", "yellow", "blue");
+        String currentColor = players.get(currentIndex).path("color").asText();
+        int colorIndex = colors.indexOf(currentColor);
+        for (int offset = 1; offset <= colors.size(); offset++) {
+            String nextColor = colors.get((colorIndex + offset) % colors.size());
+            for (int index = 0; index < players.size(); index++) {
+                JsonNode player = players.get(index);
+                if (nextColor.equals(player.path("color").asText())
+                        && !player.path("isEliminated").asBoolean()
+                        && !allPawnsFinished(player)) return index;
+            }
+        }
+        return currentIndex;
+    }
+
+    private boolean containsText(ArrayNode values, String expected) {
+        for (JsonNode value : values) {
+            if (expected.equals(value.asText())) return true;
+        }
+        return false;
     }
 
     private void settleOnlineWinner(OnlineMatchRoom room, String stateJson) {
@@ -923,6 +1048,9 @@ public class MatchmakingService {
                     || !forfeitingPlayer.path("isEliminated").asBoolean()) {
                 return false;
             }
+            if (room.getLatestStateJson() == null) return false;
+            JsonNode previous = objectMapper.readTree(room.getLatestStateJson());
+            UUID previousTurnOwner = activePlayerId(previous);
             if (next.path("isGameOver").asBoolean()) {
                 boolean winnerRecorded = false;
                 for (JsonNode winnerId : next.path("winnerIds")) {
@@ -933,12 +1061,14 @@ public class MatchmakingService {
                 }
                 if (winner == null || winner.path("rank").asInt(0) <= 0
                         || !winnerRecorded) return false;
-            } else if (senderId.equals(nextTurnOwnerId)
-                    || !"rollDice".equals(next.path("turnPhase").asText())) {
+            } else if (senderId.equals(previousTurnOwner)) {
+                if (senderId.equals(nextTurnOwnerId)
+                        || !"rollDice".equals(next.path("turnPhase").asText())) return false;
+            } else if (!nextTurnOwnerId.equals(previousTurnOwner)
+                    || !previous.path("turnPhase").asText()
+                            .equals(next.path("turnPhase").asText())) {
                 return false;
             }
-            if (room.getLatestStateJson() == null) return false;
-            JsonNode previous = objectMapper.readTree(room.getLatestStateJson());
             Map<String, Integer> before = pawnPositions(previous);
             Map<String, Integer> after = pawnPositions(next);
             return before.size() == room.getPlayerCount() * 4

@@ -89,8 +89,7 @@ class GameNotifier extends StateNotifier<GameState> {
     if (!force && revision != null && revision <= _lastOnlineStateRevision) {
       return;
     }
-    var remote = GameState.fromJson(json,
-        localPlayerId: _onlineLocalPlayerId);
+    var remote = GameState.fromJson(json, localPlayerId: _onlineLocalPlayerId);
     if ((remote.players.length != 2 && remote.players.length != 4) ||
         remote.players.any((player) => player.isBot)) {
       return;
@@ -547,14 +546,12 @@ class GameNotifier extends StateNotifier<GameState> {
         state.gameMode == GameMode.firstKill && capturedPawn != null;
     if (winsByFirstKill) {
       updatedPlayers = updatedPlayers
-          .map((winner) => winner.id == player.id
-              ? winner.copyWith(rank: 1)
-              : winner)
+          .map((winner) =>
+              winner.id == player.id ? winner.copyWith(rank: 1) : winner)
           .toList(growable: false);
     }
-    List<String> newWinnerIds = winsByFirstKill
-        ? [player.id]
-        : List.from(state.winnerIds);
+    List<String> newWinnerIds =
+        winsByFirstKill ? [player.id] : List.from(state.winnerIds);
     int? achievedRank;
 
     if (updatedCurrentPlayer.hasAllPawnsHome &&
@@ -570,9 +567,10 @@ class GameNotifier extends StateNotifier<GameState> {
 
     final activePlayerCount =
         updatedPlayers.where((candidate) => !candidate.isEliminated).length;
-    final isGameOver = winsByFirstKill || (updatedPlayers.length == 2
-        ? newWinnerIds.isNotEmpty
-        : newWinnerIds.length >= activePlayerCount);
+    final isGameOver = winsByFirstKill ||
+        (updatedPlayers.length == 2
+            ? newWinnerIds.isNotEmpty
+            : newWinnerIds.length >= activePlayerCount);
     if (isGameOver && updatedPlayers.length == 2) {
       updatedPlayers = updatedPlayers
           .map((finishedPlayer) => finishedPlayer.rank == 0
@@ -585,13 +583,13 @@ class GameNotifier extends StateNotifier<GameState> {
         ? '${player.name} captured a token and wins!'
         : capturedPawn != null
             ? '${player.name} captured a token! Extra turn.'
-        : achievedRank != null
-            ? '${player.name} takes rank $achievedRank!'
-            : reachedHome
-                ? '${player.name} reached HOME! Achievement unlocked: extra roll.'
-                : earnedBonusRoll
-                    ? '${player.name} rolled a 6! Extra turn.'
-                    : '${player.name} moved token.';
+            : achievedRank != null
+                ? '${player.name} takes rank $achievedRank!'
+                : reachedHome
+                    ? '${player.name} reached HOME! Achievement unlocked: extra roll.'
+                    : earnedBonusRoll
+                        ? '${player.name} rolled a 6! Extra turn.'
+                        : '${player.name} moved token.';
 
     // Emit animating phase and move event to presentation layer
     state = state.copyWith(
@@ -871,58 +869,113 @@ class GameNotifier extends StateNotifier<GameState> {
     _beginRollOpportunity();
   }
 
-  /// Ends a two-player match immediately when its human player forfeits.
+  /// Forfeits the local human player while preserving their player/color slot.
   bool forfeitHumanPlayer() {
-    if (_isDisposed || state.isGameOver || state.players.length != 2) {
+    if (_isDisposed || state.isGameOver || state.players.isEmpty) return false;
+    String? forfeitingPlayerId = _onlineLocalPlayerId;
+    if (forfeitingPlayerId == null) {
+      final currentPlayer = state.currentPlayer;
+      final activeHuman = state.players.where((player) =>
+          !player.isBot &&
+          !player.isEliminated &&
+          player.id == currentPlayer.id);
+      forfeitingPlayerId = activeHuman.isNotEmpty
+          ? activeHuman.first.id
+          : state.players
+              .where((player) => !player.isBot && !player.isEliminated)
+              .map((player) => player.id)
+              .firstOrNull;
+    }
+    if (forfeitingPlayerId == null) return false;
+    return forfeitPlayer(forfeitingPlayerId);
+  }
+
+  /// Marks one player inactive and advances the turn only when they owned it.
+  /// Two-player games end with the other player; four-player games continue
+  /// until the normal finishing rules leave one active player.
+  bool forfeitPlayer(String playerId) =>
+      _applyPlayerExit(playerId, applyingRemoteState: false);
+
+  bool _applyPlayerExit(
+    String playerId, {
+    required bool applyingRemoteState,
+  }) {
+    if (_isDisposed || state.isGameOver || state.players.length < 2) {
       return false;
     }
+    final forfeitingIndex = state.players.indexWhere(
+      (player) => player.id == playerId && !player.isEliminated,
+    );
+    if (forfeitingIndex < 0) return false;
 
-    final humanIndices = <int>[
-      for (var i = 0; i < state.players.length; i++)
-        if (!state.players[i].isBot &&
-            !state.players[i].isEliminated &&
-            !state.players[i].hasAllPawnsHome)
-          i,
-    ];
-    final onlineForfeitingIndex = isOnlineMode
-        ? state.players
-            .indexWhere((player) => player.id == _onlineLocalPlayerId)
-        : -1;
-    if (isOnlineMode && onlineForfeitingIndex < 0) return false;
-    final forfeitingIndex = isOnlineMode
-        ? onlineForfeitingIndex
-        : humanIndices.length == 1
-            ? humanIndices.single
-            : state.currentTurnIndex;
     final forfeitingPlayer = state.players[forfeitingIndex];
+    final wasCurrentPlayer = state.currentPlayer.id == playerId;
     final updatedPlayers = [...state.players];
     updatedPlayers[forfeitingIndex] = forfeitingPlayer.copyWith(
       isEliminated: true,
+      rank: state.players.length == 2 ? 2 : forfeitingPlayer.rank,
       eliminationOrder:
           state.players.where((player) => player.isEliminated).length + 1,
     );
-    final winnerIndex = 1 - forfeitingIndex;
-    final winner = updatedPlayers[winnerIndex];
+    final remainingIndices = <int>[
+      for (var index = 0; index < updatedPlayers.length; index++)
+        if (!updatedPlayers[index].isEliminated &&
+            !updatedPlayers[index].hasAllPawnsHome)
+          index,
+    ];
     final winnerIds = List<String>.from(state.winnerIds);
-    if (!winnerIds.contains(winner.id)) winnerIds.add(winner.id);
-    updatedPlayers[winnerIndex] = winner.copyWith(rank: winnerIds.length);
+    final isGameOver = remainingIndices.length <= 1;
+    int currentTurnIndex = state.currentTurnIndex;
+    if (remainingIndices.length == 1) {
+      currentTurnIndex = remainingIndices.single;
+      final winner = updatedPlayers[currentTurnIndex];
+      if (!winnerIds.contains(winner.id)) winnerIds.add(winner.id);
+      updatedPlayers[currentTurnIndex] =
+          winner.copyWith(rank: winnerIds.length);
+    } else if (wasCurrentPlayer && remainingIndices.isNotEmpty) {
+      currentTurnIndex =
+          _findNextActivePlayer(updatedPlayers, forfeitingIndex) ??
+              remainingIndices.first;
+    }
 
-    _cancelTurnTimer();
-    _cancelPawnSelectionTimer();
-    _botTimer?.cancel();
-    _isTurnProcessing = false;
+    final endsCurrentTurn = wasCurrentPlayer || isGameOver;
+    if (endsCurrentTurn) {
+      _matchEpoch++;
+      _rollAttemptId++;
+      _cancelTurnTimer();
+      _cancelPawnSelectionTimer();
+      _botTimer?.cancel();
+      _isTurnProcessing = false;
+    }
+
+    _applyingRemoteState = applyingRemoteState;
     state = state.copyWith(
       players: updatedPlayers,
-      currentTurnIndex: winnerIndex,
+      currentTurnIndex: currentTurnIndex,
       winnerIds: winnerIds,
-      isGameOver: true,
-      turnPhase: GameTurnPhase.turnEnded,
-      movablePawns: const [],
-      isDiceRolling: false,
-      turnTimerPaused: false,
-      turnTimerRemainingMilliseconds: 0,
-      statusMessage: '${winner.name} wins by forfeit!',
+      isGameOver: isGameOver,
+      isExitForfeit: isGameOver,
+      turnPhase: isGameOver || wasCurrentPlayer
+          ? (isGameOver ? GameTurnPhase.turnEnded : GameTurnPhase.rollDice)
+          : state.turnPhase,
+      clearDiceValue: wasCurrentPlayer && !isGameOver,
+      movablePawns: wasCurrentPlayer ? const [] : state.movablePawns,
+      isDiceRolling: wasCurrentPlayer ? false : state.isDiceRolling,
+      consecutiveSixes: wasCurrentPlayer ? 0 : state.consecutiveSixes,
+      turnTimerPaused: endsCurrentTurn ? false : state.turnTimerPaused,
+      turnTimerRemainingMilliseconds: endsCurrentTurn
+          ? (isGameOver ? 0 : _activeTurnDuration.inMilliseconds)
+          : state.turnTimerRemainingMilliseconds,
+      statusMessage: isGameOver
+          ? (remainingIndices.isEmpty
+              ? 'Game over.'
+              : '${updatedPlayers[currentTurnIndex].name} wins by forfeit!')
+          : wasCurrentPlayer
+              ? '${updatedPlayers[currentTurnIndex].name} takes the next turn.'
+              : '${forfeitingPlayer.name} left the game.',
     );
+    _applyingRemoteState = false;
+    if (wasCurrentPlayer && !isGameOver) _beginRollOpportunity();
     return true;
   }
 
@@ -942,40 +995,7 @@ class GameNotifier extends StateNotifier<GameState> {
     if (opponentIndex < 0 || winnerIndex < 0 || opponentIndex == winnerIndex) {
       return false;
     }
-
-    final players = [...state.players];
-    final eliminationOrder =
-        players.where((player) => player.isEliminated).length + 1;
-    players[opponentIndex] = players[opponentIndex].copyWith(
-      isEliminated: true,
-      eliminationOrder: eliminationOrder,
-      rank: 2,
-    );
-    players[winnerIndex] = players[winnerIndex].copyWith(rank: 1);
-    final winnerIds = [...state.winnerIds];
-    if (!winnerIds.contains(players[winnerIndex].id)) {
-      winnerIds.add(players[winnerIndex].id);
-    }
-
-    _cancelTurnTimer();
-    _cancelPawnSelectionTimer();
-    _botTimer?.cancel();
-    _isTurnProcessing = false;
-    _applyingRemoteState = true;
-    state = state.copyWith(
-      players: players,
-      currentTurnIndex: winnerIndex,
-      winnerIds: winnerIds,
-      isGameOver: true,
-      turnPhase: GameTurnPhase.turnEnded,
-      movablePawns: const [],
-      isDiceRolling: false,
-      turnTimerPaused: false,
-      turnTimerRemainingMilliseconds: 0,
-      statusMessage: '${players[winnerIndex].name} wins by forfeit!',
-    );
-    _applyingRemoteState = false;
-    return true;
+    return _applyPlayerExit(opponentId, applyingRemoteState: true);
   }
 
   void _autoSelectAndMove(List<PawnModel> movable) {

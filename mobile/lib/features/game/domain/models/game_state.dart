@@ -53,6 +53,7 @@ class GameState {
   final PawnMoveEvent? lastMoveEvent;
   final PawnCaptureEvent? lastCaptureEvent;
   final bool isGameOver;
+  final bool isExitForfeit;
   final List<String> winnerIds;
   final String statusMessage;
   final int rollOpportunityId;
@@ -75,6 +76,7 @@ class GameState {
     this.lastMoveEvent,
     this.lastCaptureEvent,
     this.isGameOver = false,
+    this.isExitForfeit = false,
     this.winnerIds = const [],
     this.statusMessage = 'Roll the dice to start!',
     this.rollOpportunityId = 0,
@@ -148,6 +150,7 @@ class GameState {
                 'timestamp': lastCaptureEvent!.timestamp.millisecondsSinceEpoch,
               },
         'isGameOver': isGameOver,
+        'isExitForfeit': isExitForfeit,
         'winnerIds': winnerIds,
         'statusMessage': statusMessage,
         'rollOpportunityId': rollOpportunityId,
@@ -231,6 +234,7 @@ class GameState {
                       : null,
                 ),
       isGameOver: json['isGameOver'] == true,
+      isExitForfeit: json['isExitForfeit'] == true,
       winnerIds: (json['winnerIds'] as List<dynamic>? ?? const [])
           .map((id) => id.toString())
           .toList(growable: false),
@@ -338,6 +342,7 @@ class GameState {
     PawnCaptureEvent? lastCaptureEvent,
     bool clearLastCaptureEvent = false,
     bool? isGameOver,
+    bool? isExitForfeit,
     List<String>? winnerIds,
     String? statusMessage,
     int? rollOpportunityId,
@@ -363,6 +368,7 @@ class GameState {
           ? null
           : (lastCaptureEvent ?? this.lastCaptureEvent),
       isGameOver: isGameOver ?? this.isGameOver,
+      isExitForfeit: isExitForfeit ?? this.isExitForfeit,
       winnerIds: winnerIds ?? this.winnerIds,
       statusMessage: statusMessage ?? this.statusMessage,
       rollOpportunityId: rollOpportunityId ?? this.rollOpportunityId,
