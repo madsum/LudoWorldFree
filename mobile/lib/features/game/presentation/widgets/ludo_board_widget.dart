@@ -16,10 +16,7 @@ class LudoBoardWidget extends StatefulWidget {
   final ValueChanged<PawnModel>? onPairPawnTap;
   final int orientationQuarterTurns;
   final bool compactFrame;
-  final ValueChanged<LudoColor>? onBellTap;
   final LudoColor? alertedPlayerColor;
-  final Set<String> unavailableBellPlayerIds;
-  final String? localPlayerId;
   final Set<String> existingBuddyOrRequestPlayerIds;
   final ValueChanged<String>? onBuddyRequestTap;
 
@@ -30,10 +27,7 @@ class LudoBoardWidget extends StatefulWidget {
     this.onPairPawnTap,
     this.orientationQuarterTurns = 0,
     this.compactFrame = false,
-    this.onBellTap,
     this.alertedPlayerColor,
-    this.unavailableBellPlayerIds = const {},
-    this.localPlayerId,
     this.existingBuddyOrRequestPlayerIds = const {},
     this.onBuddyRequestTap,
   });
@@ -325,7 +319,6 @@ class _LudoBoardWidgetState extends State<LudoBoardWidget>
                     clipBehavior: Clip.none,
                     children: [
                       ..._buildPawnWidgets(tileSize),
-                      ..._buildBellIcons(tileSize),
                       ..._buildBellAlertText(tileSize),
                       ..._buildFinishedPlayerCrowns(tileSize),
                       ..._buildEliminatedPlayerSigns(tileSize),
@@ -339,46 +332,6 @@ class _LudoBoardWidgetState extends State<LudoBoardWidget>
         ),
       ),
     );
-  }
-
-  List<Widget> _buildBellIcons(double tileSize) {
-    final size = tileSize * 1.15;
-    return widget.gameState.players.map((player) {
-      final center = switch (player.color) {
-        LudoColor.red => const Offset(3, 3),
-        LudoColor.green => const Offset(12, 3),
-        LudoColor.yellow => const Offset(12, 12),
-        LudoColor.blue => const Offset(3, 12),
-      };
-      final canRing = widget.onBellTap != null &&
-          player.id != widget.localPlayerId &&
-          !player.isBot &&
-          !player.isEliminated &&
-          !widget.unavailableBellPlayerIds.contains(player.id);
-      return Positioned(
-        key: ValueKey('bell_${player.id}'),
-        left: center.dx * tileSize - size / 2,
-        top: center.dy * tileSize - size / 2,
-        width: size,
-        height: size,
-        child: Material(
-          color: Colors.transparent,
-          child: InkWell(
-            customBorder: const CircleBorder(),
-            onTap: canRing ? () => widget.onBellTap!(player.color) : null,
-            child: RotatedBox(
-              // The board is rotated for the local player's perspective.
-              // Counter-rotate the bell so its artwork stays upright.
-              quarterTurns: (4 - widget.orientationQuarterTurns % 4) % 4,
-              child: Image.asset(
-                'assets/images/bell.png',
-                fit: BoxFit.contain,
-              ),
-            ),
-          ),
-        ),
-      );
-    }).toList(growable: false);
   }
 
   List<Widget> _buildBellAlertText(double tileSize) {

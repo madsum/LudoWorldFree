@@ -52,7 +52,7 @@ class GameAudioService extends ChangeNotifier with WidgetsBindingObserver {
   );
 
   bool _musicEnabled = true;
-  double _musicVolume = 0.7;
+  double _musicVolume = 0.3;
   bool _effectsEnabled = true;
   bool _playingGameMusic = false;
   bool _previewingGameMusic = false;
@@ -62,7 +62,7 @@ class GameAudioService extends ChangeNotifier with WidgetsBindingObserver {
   Duration? _lastMusicPosition;
   int _stalledMusicChecks = 0;
   String? _currentMusic;
-  GameMusicTrack _gameMusicTrack = GameMusicTrack.arcade;
+  GameMusicTrack _gameMusicTrack = GameMusicTrack.royalRace;
   bool _disposed = false;
   int _musicRequestId = 0;
   int _effectRequestId = 0;

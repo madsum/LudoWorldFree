@@ -94,7 +94,7 @@ class _ModeConfigDialogState extends State<ModeConfigDialog> {
     100000,
   ];
 
-  int _playerCount = 4; // 2 or 4 players
+  int _playerCount = 2; // 2 or 4 players
   LudoColor _selectedColor = LudoColor.red;
   int _selectedEntryFee = 250;
   GameMode _selectedGameMode = GameMode.classic;

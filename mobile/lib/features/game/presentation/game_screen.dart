@@ -64,6 +64,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
   Timer? _bellAlertTimer;
   Timer? _bellAlertCooldownTimer;
   DateTime? _bellAlertAllowedAt;
+  bool _bellAlertSelectionShowing = false;
   Timer? _opponentDisconnectTimer;
   Timer? _buddyRequestPollTimer;
   bool _buddyRequestPollInFlight = false;
@@ -198,11 +199,11 @@ class _GameScreenState extends ConsumerState<GameScreen>
               'Your dice timer stop request was declined.',
             );
           }
-        } else if (message['type'] == 'bell_alert' &&
-            message['targetPlayerId'] == gameNotifier.onlineLocalPlayerId) {
+        } else if (message['type'] == 'bell_alert') {
           unawaited(_handleBellAlert(message));
         } else if (message['type'] == 'bell_alert_sent') {
-          ref.read(gameAudioServiceProvider).playEffect('audio/tap.mp3');
+          // The broadcast bell_alert event plays the play-fast sound for all
+          // players, including the sender.
         } else if (message['type'] == 'error' &&
             message['code'] == 'BELL_ALERT_COOLDOWN' &&
             mounted) {
@@ -612,16 +613,12 @@ class _GameScreenState extends ConsumerState<GameScreen>
         ref.read(gameControllerProvider.notifier).onlineLocalPlayerId;
     final sender = gameState.players.where((player) => player.id == senderId);
     final target = gameState.players.where((player) => player.id == targetId);
-    if (sender.isEmpty ||
-        target.isEmpty ||
-        targetId != localPlayerId ||
-        !mounted) {
-      return;
-    }
-
-    unawaited(_vibrateForBellAlert());
+    if (sender.isEmpty || target.isEmpty || !mounted) return;
     _playBellAlertSound();
-    _showBellAlertText(target.first.color);
+    if (targetId == localPlayerId) {
+      unawaited(_vibrateForBellAlert());
+      _showBellAlertText(target.first.color);
+    }
   }
 
   void _showBellAlertText(LudoColor playerColor) {
@@ -646,7 +643,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
     ref.read(gameAudioServiceProvider).playEffect('audio/play-fast.mp3');
   }
 
-  void _ringPlayerBell(LudoColor playerColor) {
+  Future<void> _openBellAlertTargetPicker() async {
     final cooldownRemaining = _bellAlertAllowedAt?.difference(DateTime.now());
     if (cooldownRemaining != null && cooldownRemaining > Duration.zero) {
       final seconds = (cooldownRemaining.inMilliseconds + 999) ~/ 1000;
@@ -658,24 +655,61 @@ class _GameScreenState extends ConsumerState<GameScreen>
     }
     final gameNotifier = ref.read(gameControllerProvider.notifier);
     final gameState = ref.read(gameControllerProvider);
-    if (!gameNotifier.isOnlineMode || gameState.isGameOver) return;
-    final players = gameState.players;
-    final target = players.where((player) => player.color == playerColor);
-    if (target.isEmpty ||
-        target.first.id == gameNotifier.onlineLocalPlayerId ||
-        target.first.isEliminated ||
-        _disconnectedOnlinePlayerIds.contains(target.first.id)) {
-      return;
+    if (!gameNotifier.isOnlineMode ||
+        gameState.isGameOver ||
+        _bellAlertSelectionShowing) return;
+    final targets = gameState.players
+        .where((player) =>
+            !player.isBot &&
+            !player.isEliminated &&
+            player.id != gameNotifier.onlineLocalPlayerId &&
+            !_disconnectedOnlinePlayerIds.contains(player.id))
+        .toList(growable: false);
+    if (targets.isEmpty) return;
+
+    _bellAlertSelectionShowing = true;
+    String? targetPlayerId;
+    try {
+      targetPlayerId = await showDialog<String>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Play fast'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final player in targets)
+                ListTile(
+                  leading: CircleAvatar(
+                    backgroundColor: player.color.color,
+                    radius: 14,
+                  ),
+                  title: Text(player.name),
+                  onTap: () => Navigator.of(dialogContext).pop(player.id),
+                ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('CANCEL'),
+            ),
+          ],
+        ),
+      );
+    } finally {
+      _bellAlertSelectionShowing = false;
     }
+    if (!mounted || targetPlayerId == null) return;
+
+    if (!targets.any((player) => player.id == targetPlayerId)) return;
     final sent =
-        ref.read(webSocketServiceProvider).sendBellAlert(target.first.id);
+        ref.read(webSocketServiceProvider).sendBellAlert(targetPlayerId);
     if (!sent) {
       TopNotice.show(
           context, 'Reconnect to the game before nudging your buddy.');
       return;
     }
     _startBellAlertCooldown(const Duration(seconds: 40));
-    _showBellAlertText(target.first.color);
   }
 
   void _startBellAlertCooldown(Duration duration) {
@@ -1120,9 +1154,13 @@ class _GameScreenState extends ConsumerState<GameScreen>
                     _buildBackButtonRow(
                       context,
                       audioService,
-                      showStopDiceTimer: isVsComputer,
+                      showStopDiceTimer:
+                          isVsComputer || gameNotifier.isOnlineMode,
                       diceTimerStopped: gameState.turnTimerDisabled,
-                      onStopDiceTimer: gameNotifier.stopAutomaticRollTimer,
+                      onStopDiceTimer: _onStopDiceTimerPressed,
+                      showPlayFastAlert:
+                          gameNotifier.isOnlineMode && !gameState.isGameOver,
+                      onPlayFastAlert: _openBellAlertTargetPicker,
                     ),
 
                   if (!isTwoPlayerMode)
@@ -1146,7 +1184,9 @@ class _GameScreenState extends ConsumerState<GameScreen>
                                     topLeftPlayer.id,
                                 onRoll: () => gameNotifier.rollDice(),
                                 compact: true,
-                                showRollArrow: false,
+                                showRollArrow:
+                                    gameState.isTurnActiveForPlayer(
+                                        topLeftPlayer.id),
                                 onBuddyRequest:
                                     _buddyRequestFor(topLeftPlayer.id),
                               ),
@@ -1163,7 +1203,9 @@ class _GameScreenState extends ConsumerState<GameScreen>
                                     topRightPlayer.id,
                                 onRoll: () => gameNotifier.rollDice(),
                                 compact: true,
-                                showRollArrow: false,
+                                showRollArrow:
+                                    gameState.isTurnActiveForPlayer(
+                                        topRightPlayer.id),
                                 onBuddyRequest:
                                     _buddyRequestFor(topRightPlayer.id),
                               ),
@@ -1176,9 +1218,13 @@ class _GameScreenState extends ConsumerState<GameScreen>
                     _buildBackButtonRow(
                       context,
                       audioService,
-                      showStopDiceTimer: isVsComputer,
+                      showStopDiceTimer:
+                          isVsComputer || gameNotifier.isOnlineMode,
                       diceTimerStopped: gameState.turnTimerDisabled,
-                      onStopDiceTimer: gameNotifier.stopAutomaticRollTimer,
+                      onStopDiceTimer: _onStopDiceTimerPressed,
+                      showPlayFastAlert:
+                          gameNotifier.isOnlineMode && !gameState.isGameOver,
+                      onPlayFastAlert: _openBellAlertTargetPicker,
                     ),
 
                   // Main Interactive Ludo Board
@@ -1203,14 +1249,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
                                     gameNotifier.movePawn(pawn),
                                 orientationQuarterTurns: boardQuarterTurns,
                                 compactFrame: !isTwoPlayerMode,
-                                localPlayerId: gameNotifier.onlineLocalPlayerId,
-                                onBellTap: gameNotifier.isOnlineMode &&
-                                        !gameState.isGameOver
-                                    ? _ringPlayerBell
-                                    : null,
                                 alertedPlayerColor: _bellAlertedPlayerColor,
-                                unavailableBellPlayerIds:
-                                    _disconnectedOnlinePlayerIds,
                                 existingBuddyOrRequestPlayerIds:
                                     _existingBuddyOrRequestPlayerIds,
                                 onBuddyRequestTap: gameNotifier.isOnlineMode
@@ -1307,7 +1346,9 @@ class _GameScreenState extends ConsumerState<GameScreen>
                                     compact: true,
                                     onBuddyRequest:
                                         _buddyRequestFor(bottomLeftPlayer.id),
-                                    showRollArrow: false,
+                                    showRollArrow:
+                                        gameState.isTurnActiveForPlayer(
+                                            bottomLeftPlayer.id),
                                   ),
                                 ),
                               if (bottomRightPlayer != null)
@@ -1325,7 +1366,9 @@ class _GameScreenState extends ConsumerState<GameScreen>
                                     compact: true,
                                     onBuddyRequest:
                                         _buddyRequestFor(bottomRightPlayer.id),
-                                    showRollArrow: false,
+                                    showRollArrow:
+                                        gameState.isTurnActiveForPlayer(
+                                            bottomRightPlayer.id),
                                   ),
                                 ),
                             ],
@@ -1407,9 +1450,11 @@ class _GameScreenState extends ConsumerState<GameScreen>
     required bool showStopDiceTimer,
     required bool diceTimerStopped,
     required VoidCallback onStopDiceTimer,
+    required bool showPlayFastAlert,
+    required VoidCallback onPlayFastAlert,
   }) =>
       Padding(
-        padding: const EdgeInsets.fromLTRB(12, 0, 12, 2),
+        padding: const EdgeInsets.fromLTRB(8, 0, 8, 2),
         child: SizedBox(
           height: 44,
           child: Row(
@@ -1424,6 +1469,8 @@ class _GameScreenState extends ConsumerState<GameScreen>
                 showStopDiceTimer: showStopDiceTimer,
                 diceTimerStopped: diceTimerStopped,
                 onStopDiceTimer: onStopDiceTimer,
+                showPlayFastAlert: showPlayFastAlert,
+                onPlayFastAlert: onPlayFastAlert,
               ),
             ],
           ),
@@ -1436,6 +1483,8 @@ class _GameScreenState extends ConsumerState<GameScreen>
     required bool showStopDiceTimer,
     required bool diceTimerStopped,
     required VoidCallback onStopDiceTimer,
+    required bool showPlayFastAlert,
+    required VoidCallback onPlayFastAlert,
   }) =>
       Row(
         mainAxisSize: MainAxisSize.min,
@@ -1450,7 +1499,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
               !audioService.musicEnabled,
             ),
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 4),
           _FloatingAudioButton(
             tooltip: 'Music volume',
             icon: Icons.volume_up_rounded,
@@ -1460,25 +1509,33 @@ class _GameScreenState extends ConsumerState<GameScreen>
                 unawaited(MusicVolumeSheet.show(context, audioService)),
           ),
           if (showStopDiceTimer) ...[
-            const SizedBox(width: 8),
+            const SizedBox(width: 4),
             _FloatingAudioButton(
               tooltip: diceTimerStopped
-                  ? 'Automatic dice timer stopped'
-                  : 'Stop automatic dice timer',
-              icon: Icons.casino_rounded,
-              iconAsset: 'assets/images/stop-timer.webp',
+                  ? 'Dice timer turned off'
+                  : 'Turn off dice timer',
+              icon: const IconData(0xe074, fontFamily: 'MaterialIcons'),
               isEnabled: !diceTimerStopped,
               onPressed: onStopDiceTimer,
             ),
           ],
-          const SizedBox(width: 8),
+          if (showPlayFastAlert) ...[
+            const SizedBox(width: 4),
+            _FloatingAudioButton(
+              tooltip: 'Play fast alert',
+              icon: const IconData(0xe749, fontFamily: 'MaterialIcons'),
+              isEnabled: true,
+              onPressed: onPlayFastAlert,
+            ),
+          ],
+          const SizedBox(width: 4),
           _FloatingAudioButton(
             tooltip: 'Gameplay music: ${audioService.gameMusicTrack.label}',
             icon: Icons.queue_music_rounded,
             isEnabled: true,
             onPressed: () => _chooseGameMusic(context, audioService),
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 4),
           _FloatingAudioButton(
             tooltip: audioService.effectsEnabled
                 ? 'Mute sound effects'
@@ -1914,16 +1971,79 @@ class _GameScreenState extends ConsumerState<GameScreen>
         gameNotifier,
         withVideo: true,
       ),
-      onStopTimerPressed: _requestDiceTimerStop,
     );
   }
 
-  void _requestDiceTimerStop() {
+  void _onStopDiceTimerPressed() {
+    final gameNotifier = ref.read(gameControllerProvider.notifier);
+    if (gameNotifier.isOnlineMode) {
+      unawaited(_requestDiceTimerStop());
+    } else {
+      unawaited(_confirmVsComputerDiceTimerStop(gameNotifier));
+    }
+  }
+
+  Future<void> _confirmVsComputerDiceTimerStop(
+    GameNotifier gameNotifier,
+  ) async {
+    if (gameNotifier.currentState.turnTimerDisabled) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Turn off dice timer'),
+        content: const Text(
+          'Turn off the automatic dice timer for this game?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('CANCEL'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('OK'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true && mounted) {
+      gameNotifier.stopAutomaticRollTimer();
+    }
+  }
+
+  Future<void> _requestDiceTimerStop() async {
+    final gameNotifier = ref.read(gameControllerProvider.notifier);
+    if (gameNotifier.currentState.turnTimerDisabled) return;
     if (_stopTimerRequestPending) {
-      _showVoiceCallMessage('Waiting for the other player to respond.');
+      _showVoiceCallMessage('Waiting for the other players to respond.');
       return;
     }
-    final gameNotifier = ref.read(gameControllerProvider.notifier);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Turn off dice timer?'),
+        content: const Text(
+          'Ask the other players to approve turning off the dice timer?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('CANCEL'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('OK'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true ||
+        !mounted ||
+        gameNotifier.currentState.turnTimerDisabled) {
+      return;
+    }
     final localPlayerId = gameNotifier.onlineLocalPlayerId;
     final localPlayer = gameNotifier.currentState.players
         .where((player) => player.id == localPlayerId);
@@ -1938,10 +2058,6 @@ class _GameScreenState extends ConsumerState<GameScreen>
       _stopTimerRequestPending = false;
       _showVoiceCallMessage(
           'Could not send the dice timer stop request. Reconnecting…');
-    } else {
-      // Dismiss the chat sheet so the pending request and final SnackBar stay
-      // visible above the game board.
-      unawaited(Navigator.of(context).maybePop());
     }
   }
 
@@ -1963,7 +2079,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
       builder: (dialogContext) => AlertDialog(
         title: const Text('Request sent'),
         content: const Text(
-          'Waiting for the other player to accept or decline your request.',
+          'Waiting for the other players to accept or decline your request.',
         ),
       ),
     ).whenComplete(() => _requesterStopTimerDialogShowing = false));
@@ -2013,8 +2129,8 @@ class _GameScreenState extends ConsumerState<GameScreen>
         builder: (dialogContext) => AlertDialog(
           title: const Text('Dice timer stop request'),
           content: Text(
-            '$playerLabel ($requesterName) requested to stop the dice timer '
-            'to start a chat friendly Ludo game.',
+            '$playerLabel ($requesterName) requested to turn off the dice '
+            'timer for this game.',
           ),
           actions: [
             TextButton(
@@ -2418,18 +2534,18 @@ class _FloatingAudioButton extends StatelessWidget {
             side: BorderSide(color: AppColors.gold, width: 1),
           ),
           child: SizedBox(
-            width: 44,
-            height: 44,
+            width: 40,
+            height: 40,
             child: IconButton(
               onPressed: onPressed,
               padding: EdgeInsets.zero,
-              constraints: const BoxConstraints.tightFor(width: 44, height: 44),
-              splashRadius: 21,
+              constraints: const BoxConstraints.tightFor(width: 40, height: 40),
+              splashRadius: 19,
               icon: iconAsset == null
                   ? Icon(
                       icon,
                       color: isEnabled ? AppColors.gold : Colors.white54,
-                      size: 21,
+                      size: 20,
                     )
                   : Image.asset(
                       iconAsset!,

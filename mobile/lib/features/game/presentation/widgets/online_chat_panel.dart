@@ -232,7 +232,6 @@ class OnlineChatSheet extends StatefulWidget {
     this.onTypingChanged,
     required this.onVoiceCallPressed,
     required this.onVideoCallPressed,
-    required this.onStopTimerPressed,
   });
 
   final ValueListenable<List<OnlineChatMessage>> messages;
@@ -242,7 +241,6 @@ class OnlineChatSheet extends StatefulWidget {
   final ValueChanged<bool>? onTypingChanged;
   final VoidCallback onVoiceCallPressed;
   final VoidCallback onVideoCallPressed;
-  final VoidCallback onStopTimerPressed;
 
   static Future<void> show(
     BuildContext context, {
@@ -253,7 +251,6 @@ class OnlineChatSheet extends StatefulWidget {
     ValueChanged<bool>? onTypingChanged,
     required VoidCallback onVoiceCallPressed,
     required VoidCallback onVideoCallPressed,
-    required VoidCallback onStopTimerPressed,
   }) {
     return showModalBottomSheet<void>(
       context: context,
@@ -268,7 +265,6 @@ class OnlineChatSheet extends StatefulWidget {
         onTypingChanged: onTypingChanged,
         onVoiceCallPressed: onVoiceCallPressed,
         onVideoCallPressed: onVideoCallPressed,
-        onStopTimerPressed: onStopTimerPressed,
       ),
     );
   }
@@ -397,17 +393,6 @@ class _OnlineChatSheetState extends State<OnlineChatSheet> {
                     visualDensity: VisualDensity.compact,
                     icon: const Icon(Icons.videocam_rounded,
                         color: Colors.white, size: 23),
-                  ),
-                  IconButton(
-                    onPressed: widget.onStopTimerPressed,
-                    tooltip: 'Ask to stop the dice timer',
-                    visualDensity: VisualDensity.compact,
-                    icon: Image.asset(
-                      'assets/images/stop-timer.webp',
-                      width: 34,
-                      height: 34,
-                      fit: BoxFit.contain,
-                    ),
                   ),
                   Expanded(
                     child: Text(

@@ -384,7 +384,7 @@ public class GameRoomWebSocketHandler extends TextWebSocketHandler {
                 return;
             }
             localRoom.lastBellAlertAt.put(playerId, now);
-            sendPlayer(localRoom, targetPlayerId, Map.of(
+            broadcast(localRoom, Map.of(
                     "type", "bell_alert",
                     "senderPlayerId", playerId.toString(),
                     "targetPlayerId", targetPlayerId.toString(),
