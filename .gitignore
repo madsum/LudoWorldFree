@@ -59,3 +59,4 @@ ludo_keystore.jks
 !/mobile/build-release-eu.sh
 .vscode/
 mobile/web/downloads/*.apk
+mobile/web/downloads/LudoWorldFree.apk
