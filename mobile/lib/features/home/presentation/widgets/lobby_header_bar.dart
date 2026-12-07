@@ -49,6 +49,7 @@ class LobbyHeaderBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final compact = MediaQuery.sizeOf(context).width < 390;
     final isAssetAvatar = avatarUrl != null &&
         (avatarUrl!.startsWith('assets/') || avatarUrl!.endsWith('.webp'));
     final isNetworkAvatar = avatarUrl != null && avatarUrl!.startsWith('http');
@@ -64,7 +65,7 @@ class LobbyHeaderBar extends StatelessWidget {
     }
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+      padding: EdgeInsets.symmetric(horizontal: compact ? 4 : 8, vertical: 6),
       decoration: BoxDecoration(
         color: const Color(0xFF0D1B3E),
         border: const Border(
@@ -81,7 +82,7 @@ class LobbyHeaderBar extends StatelessWidget {
       child: SafeArea(
         bottom: false,
         child: Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          mainAxisAlignment: MainAxisAlignment.start,
           children: [
             // Left Group: Profile Avatar with Level Star + Settings + Mail
             Row(
@@ -110,7 +111,7 @@ class LobbyHeaderBar extends StatelessWidget {
                           ],
                         ),
                         child: CircleAvatar(
-                          radius: 19,
+                          radius: compact ? 14 : 19,
                           backgroundColor: AppColors.bgCard,
                           child: ClipOval(child: avatarImage),
                         ),
@@ -153,37 +154,43 @@ class LobbyHeaderBar extends StatelessWidget {
                   ),
                 ),
 
-                const SizedBox(width: 8),
-
-                // Settings Gear Button
-                IconButton(
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(),
-                  icon: const Icon(Icons.settings_rounded,
-                      color: Colors.white, size: 22),
-                  onPressed: onSettingsPressed,
+                SizedBox(width: compact ? 0 : 8),
+                GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: onSettingsPressed,
+                  child: SizedBox(
+                    width: compact ? 18 : 24,
+                    height: compact ? 28 : 30,
+                    child: Icon(Icons.settings_rounded,
+                        color: Colors.white, size: compact ? 17 : 22),
+                  ),
                 ),
-
-                const SizedBox(width: 6),
-
-                // Mail inbox with unread announcement count.
+                SizedBox(width: compact ? 0 : 6),
                 Stack(
+                  clipBehavior: Clip.none,
                   children: [
-                    IconButton(
-                      padding: EdgeInsets.zero,
-                      constraints: const BoxConstraints(),
-                      icon: const Icon(Icons.mark_as_unread_rounded,
-                          color: Color(0xFFFFD700), size: 22),
-                      onPressed: onInboxPressed,
+                    GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: onInboxPressed,
+                      child: SizedBox(
+                        width: compact ? 18 : 24,
+                        height: compact ? 28 : 30,
+                        child: Icon(Icons.mark_as_unread_rounded,
+                            color: const Color(0xFFFFD700),
+                            size: compact ? 17 : 22),
+                      ),
                     ),
                     if (unreadAnnouncementCount > 0)
                       Positioned(
-                        right: -7,
-                        top: -8,
+                        right: -5,
+                        top: -5,
                         child: Container(
-                          constraints: const BoxConstraints(
-                              minWidth: 18, minHeight: 18),
-                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                          constraints: BoxConstraints(
+                            minWidth: compact ? 14 : 18,
+                            minHeight: compact ? 14 : 18,
+                          ),
+                          padding: EdgeInsets.symmetric(
+                              horizontal: compact ? 3 : 4),
                           alignment: Alignment.center,
                           decoration: BoxDecoration(
                             gradient: const LinearGradient(
@@ -193,13 +200,6 @@ class LobbyHeaderBar extends StatelessWidget {
                             ),
                             borderRadius: BorderRadius.circular(12),
                             border: Border.all(color: Colors.white, width: 1.2),
-                            boxShadow: const [
-                              BoxShadow(
-                                color: Color(0xAA1689FF),
-                                blurRadius: 8,
-                                spreadRadius: 1,
-                              ),
-                            ],
                           ),
                           child: Text(
                             unreadAnnouncementCount > 9
@@ -207,7 +207,7 @@ class LobbyHeaderBar extends StatelessWidget {
                                 : '$unreadAnnouncementCount',
                             style: GoogleFonts.poppins(
                               color: Colors.white,
-                              fontSize: 9,
+                              fontSize: compact ? 7 : 9,
                               fontWeight: FontWeight.w900,
                             ),
                           ),
@@ -218,11 +218,10 @@ class LobbyHeaderBar extends StatelessWidget {
               ],
             ),
 
-            const SizedBox(width: 4),
+            SizedBox(width: compact ? 2 : 4),
 
             // Prominent feedback shortcut, kept compact for narrow phones.
             Builder(builder: (context) {
-              final compact = MediaQuery.sizeOf(context).width < 390;
               return Stack(
                 clipBehavior: Clip.none,
                 children: [
@@ -232,9 +231,9 @@ class LobbyHeaderBar extends StatelessWidget {
                       onTap: onFeedbackPressed,
                       borderRadius: BorderRadius.circular(9),
                       child: Container(
-                        height: 30,
+                        height: compact ? 26 : 30,
                         padding: EdgeInsets.symmetric(
-                            horizontal: compact ? 6 : 9),
+                            horizontal: compact ? 4 : 9),
                         decoration: BoxDecoration(
                           gradient: const LinearGradient(
                             colors: [Color(0xFFFFE15A), Color(0xFFFFA52B)],
@@ -250,14 +249,15 @@ class LobbyHeaderBar extends StatelessWidget {
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            const Icon(Icons.chat_bubble_rounded,
-                                color: Color(0xFF17213C), size: 13),
-                            const SizedBox(width: 4),
+                            Icon(Icons.chat_bubble_rounded,
+                                color: const Color(0xFF17213C),
+                                size: compact ? 11 : 13),
+                            SizedBox(width: compact ? 2 : 4),
                             Text(
                               'FEEDBACK',
                               style: GoogleFonts.poppins(
                                 color: const Color(0xFF17213C),
-                                fontSize: compact ? 8 : 9,
+                                fontSize: compact ? 7 : 9,
                                 fontWeight: FontWeight.w900,
                               ),
                             ),
@@ -314,62 +314,58 @@ class LobbyHeaderBar extends StatelessWidget {
               );
             }),
 
-            const SizedBox(width: 4),
+            const Spacer(),
 
-            // Right Group: Diamond Counter, Coin Counter, Shop Button
-            Flexible(
-              child: Row(
+            // Right Group: Coin Counter, Diamond Counter, Shop Button
+            Row(
                 mainAxisAlignment: MainAxisAlignment.end,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  // Diamond Counter Pill
-                  Flexible(
-                    child: _LobbyCurrencyPill(
-                      icon: Icons.diamond_rounded,
-                      iconColor: const Color(0xFF00E5FF),
-                      value: '$diamonds',
-                      onAdd: onShopPressed,
-                    ),
-                  ),
-
-                  const SizedBox(width: 5),
-
                   // Coin Counter Pill
-                  Flexible(
-                    child: _LobbyCurrencyPill(
-                      key: coinWalletKey,
-                      icon: Icons.monetization_on_rounded,
-                      iconColor: const Color(0xFFFFD700),
-                      value: '$coins',
-                      onAdd: onShopPressed,
-                    ),
+                  _LobbyCurrencyPill(
+                    key: coinWalletKey,
+                    icon: Icons.monetization_on_rounded,
+                    iconColor: const Color(0xFFFFD700),
+                    value: '$coins',
+                    onAdd: onShopPressed,
+                    compact: compact,
                   ),
 
-                  const SizedBox(width: 5),
+                  SizedBox(width: compact ? 2 : 5),
 
-                  // Shopping Cart Button
-                  GestureDetector(
-                    onTap: onShopPressed,
-                    child: Container(
-                      padding: const EdgeInsets.all(5),
-                      decoration: BoxDecoration(
-                        gradient: const LinearGradient(
-                          colors: [Color(0xFFFFEA00), Color(0xFFFF8F00)],
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
+                  // Diamond Counter Pill
+                  _LobbyCurrencyPill(
+                    icon: Icons.diamond_rounded,
+                    iconColor: const Color(0xFF00E5FF),
+                    value: '$diamonds',
+                    onAdd: onShopPressed,
+                    compact: compact,
+                  ),
+
+                  if (!compact) ...[
+                    const SizedBox(width: 5),
+                    GestureDetector(
+                      onTap: onShopPressed,
+                      child: Container(
+                        padding: const EdgeInsets.all(5),
+                        decoration: BoxDecoration(
+                          gradient: const LinearGradient(
+                            colors: [Color(0xFFFFEA00), Color(0xFFFF8F00)],
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                          ),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: Colors.white, width: 1),
+                          boxShadow: const [
+                            BoxShadow(color: Colors.black45, blurRadius: 4),
+                          ],
                         ),
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: Colors.white, width: 1),
-                        boxShadow: const [
-                          BoxShadow(color: Colors.black45, blurRadius: 4),
-                        ],
+                        child: const Icon(Icons.shopping_cart_rounded,
+                            color: Colors.black87, size: 17),
                       ),
-                      child: const Icon(Icons.shopping_cart_rounded,
-                          color: Colors.black87, size: 17),
                     ),
-                  ),
+                  ],
                 ],
-              ),
             ),
           ],
         ),
@@ -383,6 +379,7 @@ class _LobbyCurrencyPill extends StatelessWidget {
   final Color iconColor;
   final String value;
   final VoidCallback onAdd;
+  final bool compact;
 
   const _LobbyCurrencyPill({
     super.key,
@@ -390,13 +387,15 @@ class _LobbyCurrencyPill extends StatelessWidget {
     required this.iconColor,
     required this.value,
     required this.onAdd,
+    this.compact = false,
   });
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      height: 26,
-      padding: const EdgeInsets.only(left: 4, right: 2),
+      width: compact ? 78 : null,
+      height: compact ? 24 : 26,
+      padding: EdgeInsets.only(left: compact ? 4 : 4, right: 2),
       decoration: BoxDecoration(
         color: const Color(0xFF070F26),
         borderRadius: BorderRadius.circular(13),
@@ -405,30 +404,31 @@ class _LobbyCurrencyPill extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, color: iconColor, size: 15),
-          const SizedBox(width: 3),
-          Flexible(
-            child: Text(
-              _compactWalletValue(value),
-              style: GoogleFonts.poppins(
-                fontSize: 11.5,
-                fontWeight: FontWeight.w900,
-                color: Colors.white,
-              ),
-              overflow: TextOverflow.ellipsis,
+          Icon(icon, color: iconColor, size: compact ? 14 : 15),
+          SizedBox(width: compact ? 2 : 3),
+          Text(
+            _compactWalletValue(value),
+            maxLines: 1,
+            softWrap: false,
+            overflow: TextOverflow.ellipsis,
+            style: GoogleFonts.poppins(
+              fontSize: compact ? 10 : 11.5,
+              fontWeight: FontWeight.w900,
+              color: Colors.white,
             ),
           ),
-          const SizedBox(width: 3),
+          SizedBox(width: compact ? 2 : 3),
           GestureDetector(
             onTap: onAdd,
             child: Container(
-              width: 16,
-              height: 16,
+              width: compact ? 15 : 16,
+              height: compact ? 15 : 16,
               decoration: const BoxDecoration(
                 color: Color(0xFF00E676),
                 shape: BoxShape.circle,
               ),
-              child: const Icon(Icons.add, color: Colors.white, size: 12),
+              child: Icon(Icons.add,
+                  color: Colors.white, size: compact ? 11 : 12),
             ),
           ),
         ],

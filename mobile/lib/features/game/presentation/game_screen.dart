@@ -356,16 +356,26 @@ class _GameScreenState extends ConsumerState<GameScreen>
           final rolledThreeSixes = previous.consecutiveSixes == 2 &&
               next.consecutiveSixes == 0 &&
               next.lastRolledDiceValue == 6;
+          final completedRoll =
+              previous.turnPhase == GameTurnPhase.animating &&
+                  next.turnPhase != GameTurnPhase.animating &&
+                  !next.isDiceRolling;
+          final rolledSix = completedRoll &&
+              next.lastRolledDiceValue == 6 &&
+              (next.consecutiveSixes > previous.consecutiveSixes ||
+                  rolledThreeSixes);
           if (rolledThreeSixes) {
             audio.playEffect('audio/three-6.mp3');
           } else if (next.isDiceRolling && !previous.isDiceRolling) {
             audio.playEffect('audio/dice-rolling.mp3');
+          } else if (rolledSix) {
+            audio.playEffect('audio/6-rolled.mp3');
           } else if (next.turnPhase != GameTurnPhase.rollDice &&
               next.turnPhase != GameTurnPhase.animating &&
               next.lastRolledDiceValue != null &&
               next.lastRolledDiceValue != previous.lastRolledDiceValue) {
             audio.playEffect(next.lastRolledDiceValue == 6
-                ? 'audio/six-rolled.mp3'
+                ? 'audio/6-rolled.mp3'
                 : 'audio/dice-rolling.mp3');
           }
 
@@ -1175,6 +1185,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
                           if (topLeftPlayer != null)
                             _chatAttachedToPlayerCard(
                               playerId: topLeftPlayer.id,
+                              showTurnArrow: false,
                               onBuddyRequest:
                                   _buddyRequestFor(topLeftPlayer.id),
                               card: PlayerInfoCard(
@@ -1184,9 +1195,6 @@ class _GameScreenState extends ConsumerState<GameScreen>
                                     topLeftPlayer.id,
                                 onRoll: () => gameNotifier.rollDice(),
                                 compact: true,
-                                showRollArrow:
-                                    gameState.isTurnActiveForPlayer(
-                                        topLeftPlayer.id),
                                 onBuddyRequest:
                                     _buddyRequestFor(topLeftPlayer.id),
                               ),
@@ -1194,6 +1202,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
                           if (topRightPlayer != null)
                             _chatAttachedToPlayerCard(
                               playerId: topRightPlayer.id,
+                              showTurnArrow: false,
                               onBuddyRequest:
                                   _buddyRequestFor(topRightPlayer.id),
                               card: PlayerInfoCard(
@@ -1203,9 +1212,6 @@ class _GameScreenState extends ConsumerState<GameScreen>
                                     topRightPlayer.id,
                                 onRoll: () => gameNotifier.rollDice(),
                                 compact: true,
-                                showRollArrow:
-                                    gameState.isTurnActiveForPlayer(
-                                        topRightPlayer.id),
                                 onBuddyRequest:
                                     _buddyRequestFor(topRightPlayer.id),
                               ),
@@ -1346,9 +1352,6 @@ class _GameScreenState extends ConsumerState<GameScreen>
                                     compact: true,
                                     onBuddyRequest:
                                         _buddyRequestFor(bottomLeftPlayer.id),
-                                    showRollArrow:
-                                        gameState.isTurnActiveForPlayer(
-                                            bottomLeftPlayer.id),
                                   ),
                                 ),
                               if (bottomRightPlayer != null)
@@ -1366,9 +1369,6 @@ class _GameScreenState extends ConsumerState<GameScreen>
                                     compact: true,
                                     onBuddyRequest:
                                         _buddyRequestFor(bottomRightPlayer.id),
-                                    showRollArrow:
-                                        gameState.isTurnActiveForPlayer(
-                                            bottomRightPlayer.id),
                                   ),
                                 ),
                             ],
@@ -1515,6 +1515,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
                   ? 'Dice timer turned off'
                   : 'Turn off dice timer',
               icon: const IconData(0xe074, fontFamily: 'MaterialIcons'),
+              iconColor: AppColors.gold,
               isEnabled: !diceTimerStopped,
               onPressed: onStopDiceTimer,
             ),
@@ -1629,6 +1630,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
     required String playerId,
     bool showChatButton = false,
     bool indicatorsAboveCard = false,
+    bool showTurnArrow = true,
     VoidCallback? onBuddyRequest,
   }) {
     final gameNotifier = ref.read(gameControllerProvider.notifier);
@@ -1697,7 +1699,8 @@ class _GameScreenState extends ConsumerState<GameScreen>
 
     if (gameNotifier.currentState.players.length == 4) {
       final gameState = gameNotifier.currentState;
-      final isTurnActive = gameState.isTurnActiveForPlayer(playerId);
+      final isTurnActive =
+          showTurnArrow && gameState.isTurnActiveForPlayer(playerId);
       final indicatorWidth = math.min(
         210.0,
         (MediaQuery.sizeOf(context).width - 32) / 2,
@@ -2499,7 +2502,7 @@ class _CompactBackButton extends StatelessWidget {
             splashRadius: 16,
             icon: const Icon(
               Icons.arrow_back_rounded,
-              color: Colors.white,
+              color: AppColors.gold,
               size: 19,
             ),
           ),
@@ -2514,6 +2517,7 @@ class _FloatingAudioButton extends StatelessWidget {
     required this.tooltip,
     required this.icon,
     this.iconAsset,
+    this.iconColor,
     required this.isEnabled,
     required this.onPressed,
   });
@@ -2521,6 +2525,7 @@ class _FloatingAudioButton extends StatelessWidget {
   final String tooltip;
   final IconData icon;
   final String? iconAsset;
+  final Color? iconColor;
   final bool isEnabled;
   final VoidCallback onPressed;
 
@@ -2544,7 +2549,8 @@ class _FloatingAudioButton extends StatelessWidget {
               icon: iconAsset == null
                   ? Icon(
                       icon,
-                      color: isEnabled ? AppColors.gold : Colors.white54,
+                      color: iconColor ??
+                          (isEnabled ? AppColors.gold : Colors.white54),
                       size: 20,
                     )
                   : Image.asset(
@@ -2552,7 +2558,8 @@ class _FloatingAudioButton extends StatelessWidget {
                       width: 21,
                       height: 21,
                       fit: BoxFit.contain,
-                      color: isEnabled ? AppColors.gold : Colors.white54,
+                      color: iconColor ??
+                          (isEnabled ? AppColors.gold : Colors.white54),
                       colorBlendMode: BlendMode.srcIn,
                     ),
             ),
