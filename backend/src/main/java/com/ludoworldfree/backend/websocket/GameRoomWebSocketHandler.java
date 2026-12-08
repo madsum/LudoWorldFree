@@ -147,14 +147,35 @@ public class GameRoomWebSocketHandler extends TextWebSocketHandler {
                 previousConnection.session.close(CloseStatus.NORMAL);
             }
             send(session, Map.of("type", "room_joined", "roomId", roomId));
-            if (snapshot.status() == com.ludoworldfree.backend.model.OnlineMatchRoom.Status.READY) {
-                broadcastRoomReady(localRoom, roomId);
-                if (snapshot.stateRevision() > 0 && snapshot.latestStateJson() != null) {
-                    sendState(session, snapshot.latestStateSenderId(),
-                            snapshot.stateRevision(), snapshot.latestStateJson());
+        }
+
+        // A room may become READY between connectPlayer() and this session being
+        // added locally. Re-read after registration so a readiness broadcast
+        // cannot be missed by the final player joining the room.
+        RoomSnapshot currentSnapshot = matchmakingService.getRoomSnapshot(roomId);
+        if (currentSnapshot == null) {
+            sendError(session, "ROOM_CLOSED", "This game room is no longer available.");
+            session.close(CloseStatus.NORMAL);
+            return;
+        }
+        synchronized (localRoom) {
+            for (LocalConnection connection : localRoom.sessions.values()) {
+                connection.opponentConnected = currentSnapshot.allOtherPlayersConnected(connection.playerId);
+            }
+            if (currentSnapshot.allPlayersConnected()) {
+                broadcastRoomReady(localRoom, roomId, currentSnapshot);
+                if (currentSnapshot.stateRevision() > 0 && currentSnapshot.latestStateJson() != null) {
+                    LocalConnection connection = localRoom.sessions.get(playerId);
+                    if (connection != null && currentSnapshot.stateRevision() > connection.lastRevision) {
+                        connection.lastRevision = currentSnapshot.stateRevision();
+                        sendState(session, currentSnapshot.latestStateSenderId(),
+                                currentSnapshot.stateRevision(), currentSnapshot.latestStateJson());
+                    }
                 }
             } else {
-                send(session, Map.of("type", "room_waiting", "roomId", roomId));
+                send(session, Map.of("type", "room_waiting", "roomId", roomId,
+                        "playerCount", currentSnapshot.playerIds().size(),
+                        "connectedPlayerCount", currentSnapshot.connectedPlayerIds().size()));
             }
         }
     }
@@ -647,9 +668,8 @@ public class GameRoomWebSocketHandler extends TextWebSocketHandler {
             publishRematchUpdate(localRoom, snapshot);
 
             synchronized (localRoom) {
-                if (snapshot.status() == com.ludoworldfree.backend.model.OnlineMatchRoom.Status.READY
-                        && !localRoom.readyNotified) {
-                    broadcastRoomReady(localRoom, roomId);
+                if (snapshot.allPlayersConnected()) {
+                    broadcastRoomReady(localRoom, roomId, snapshot);
                 }
                 for (LocalConnection connection : localRoom.sessions.values()) {
                     boolean opponentsConnected = snapshot.allOtherPlayersConnected(connection.playerId);
@@ -803,10 +823,30 @@ public class GameRoomWebSocketHandler extends TextWebSocketHandler {
         }
     }
 
-    private void broadcastRoomReady(LocalRoom room, String roomId) {
-        room.readyNotified = true;
-        broadcast(room, Map.of("type", "game_started", "roomId", roomId));
-        broadcast(room, Map.of("type", "room_ready", "roomId", roomId));
+    private void broadcastRoomReady(LocalRoom room, String roomId, RoomSnapshot snapshot) {
+        if (!snapshot.allPlayersConnected()) return;
+        Map<String, Object> started = Map.of("type", "game_started", "roomId", roomId,
+                "playerCount", snapshot.playerIds().size(),
+                "connectedPlayerCount", snapshot.connectedPlayerIds().size());
+        Map<String, Object> ready = Map.of("type", "room_ready", "roomId", roomId,
+                "playerCount", snapshot.playerIds().size(),
+                "connectedPlayerCount", snapshot.connectedPlayerIds().size());
+        if (!room.readyNotified) {
+            room.readyNotified = true;
+            for (LocalConnection connection : room.sessions.values()) connection.readyNotified = true;
+            broadcast(room, started);
+            broadcast(room, ready);
+            return;
+        }
+
+        // A connection can arrive just after the room's first ready event was
+        // broadcast. Deliver readiness to only those sessions that missed it.
+        for (LocalConnection connection : room.sessions.values()) {
+            if (connection.readyNotified) continue;
+            connection.readyNotified = true;
+            send(connection.session, started);
+            send(connection.session, ready);
+        }
     }
 
     private void closeLocalRoom(String roomId, LocalRoom room, Map<String, Object> payload) {
@@ -892,7 +932,12 @@ public class GameRoomWebSocketHandler extends TextWebSocketHandler {
             default -> {
                 if (!event.path("payload").isObject()) return;
                 Map<String, Object> payload = objectMapper.convertValue(event.path("payload"), Map.class);
-                if ("room_ready".equals(payload.get("type"))) room.readyNotified = true;
+                if ("room_ready".equals(payload.get("type"))) {
+                    room.readyNotified = true;
+                    for (LocalConnection connection : room.sessions.values()) {
+                        connection.readyNotified = true;
+                    }
+                }
                 if ("match_finished".equals(payload.get("type"))) {
                     closeLocalRoom(roomId, room, payload);
                 } else {
@@ -985,6 +1030,7 @@ public class GameRoomWebSocketHandler extends TextWebSocketHandler {
         private long lastRevision;
         private long lastRematchRevision;
         private boolean opponentConnected;
+        private boolean readyNotified;
         private UUID disconnectedPlayerId;
 
         private LocalConnection(WebSocketSession session, UUID playerId,

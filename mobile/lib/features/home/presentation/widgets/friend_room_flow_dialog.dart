@@ -308,6 +308,7 @@ class _FriendRoomFlowDialogState extends ConsumerState<FriendRoomFlowDialog> {
           roomId: roomId,
           playerId: playerId,
           matchmakingSessionId: sessionId,
+          expectedPlayerCount: players.length,
         );
     if (!connected || !mounted) {
       _launchingMatch = false;

@@ -76,6 +76,10 @@ public class MatchmakingService {
             return connectedPlayerIds.contains(playerId);
         }
 
+        public boolean allPlayersConnected() {
+            return !playerIds.isEmpty() && connectedPlayerIds.containsAll(playerIds);
+        }
+
         public UUID opponentOf(UUID playerId) {
             int index = playerIds.indexOf(playerId);
             return index < 0 ? null : playerIds.get((index + 1) % playerIds.size());

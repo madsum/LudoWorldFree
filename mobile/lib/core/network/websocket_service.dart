@@ -23,6 +23,7 @@ class WebSocketService {
   String? _roomId;
   String? _playerId;
   String? _matchmakingSessionId;
+  int? _expectedPlayerCount;
   Timer? _reconnectTimer;
   Timer? _heartbeatTimer;
   DateTime _lastPongAt = DateTime.fromMillisecondsSinceEpoch(0);
@@ -41,6 +42,7 @@ class WebSocketService {
     required String roomId,
     required String playerId,
     required String matchmakingSessionId,
+    required int expectedPlayerCount,
   }) async {
     _roomSwitchInProgress = true;
     try {
@@ -48,6 +50,7 @@ class WebSocketService {
       _roomId = roomId;
       _playerId = playerId;
       _matchmakingSessionId = matchmakingSessionId;
+      _expectedPlayerCount = expectedPlayerCount;
       _shouldReconnect = true;
       final baseUri = Uri.parse(AppConstants.defaultWebSocketUrl);
       final readyCompleter = Completer<bool>();
@@ -131,19 +134,22 @@ class WebSocketService {
             requestCurrentGameState();
           }
           final readyCompleter = _roomReadyCompleter;
-          if (message['type'] == 'room_ready' ||
-              message['type'] == 'game_started') {
+          final isRoomReady = message['type'] == 'room_ready' ||
+              message['type'] == 'game_started';
+          final playerCount = message['playerCount'];
+          final connectedPlayerCount = message['connectedPlayerCount'];
+          final hasCompletePlayerCount = playerCount is num &&
+              connectedPlayerCount is num &&
+              playerCount.toInt() == _expectedPlayerCount &&
+              connectedPlayerCount.toInt() == _expectedPlayerCount;
+          if (isRoomReady && hasCompletePlayerCount) {
             _reconnectAttempts = 0;
-            final wasConnectedBefore = _hasConnectedToRoom;
             if (!_hasConnectedToRoom &&
                 readyCompleter != null &&
                 !readyCompleter.isCompleted) {
               readyCompleter.complete(true);
             }
             _hasConnectedToRoom = true;
-            if (wasConnectedBefore && !_messageStreamController.isClosed) {
-              _messageStreamController.add({'type': 'connection_restored'});
-            }
           } else if (message['type'] == 'error' &&
               readyCompleter != null &&
               !readyCompleter.isCompleted) {
@@ -341,6 +347,7 @@ class WebSocketService {
     _roomId = null;
     _playerId = null;
     _matchmakingSessionId = null;
+    _expectedPlayerCount = null;
     _hasConnectedToRoom = false;
     final readyCompleter = _roomReadyCompleter;
     _roomReadyCompleter = null;

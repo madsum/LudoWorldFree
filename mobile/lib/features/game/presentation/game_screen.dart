@@ -1188,7 +1188,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
                           if (topLeftPlayer != null)
                             _chatAttachedToPlayerCard(
                               playerId: topLeftPlayer.id,
-                              showTurnArrow: false,
+                              indicatorsAboveCard: true,
                               onBuddyRequest:
                                   _buddyRequestFor(topLeftPlayer.id),
                               card: PlayerInfoCard(
@@ -1205,7 +1205,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
                           if (topRightPlayer != null)
                             _chatAttachedToPlayerCard(
                               playerId: topRightPlayer.id,
-                              showTurnArrow: false,
+                              indicatorsAboveCard: true,
                               onBuddyRequest:
                                   _buddyRequestFor(topRightPlayer.id),
                               card: PlayerInfoCard(
@@ -1295,7 +1295,8 @@ class _GameScreenState extends ConsumerState<GameScreen>
                                     onRoll: () => gameNotifier.rollDice(),
                                     twoPlayerLayout: true,
                                     showPlayerDot: isLocalTwoPlayerMode,
-                                    showRollArrow:
+                                    showRollArrow: gameState.turnPhase ==
+                                            GameTurnPhase.rollDice &&
                                         gameState.isTurnActiveForPlayer(
                                             twoPlayerDisplayOrder[0].id),
                                     rollArrowPointsUp: false,
@@ -1326,7 +1327,8 @@ class _GameScreenState extends ConsumerState<GameScreen>
                                     onRoll: () => gameNotifier.rollDice(),
                                     twoPlayerLayout: true,
                                     showPlayerDot: isLocalTwoPlayerMode,
-                                    showRollArrow:
+                                    showRollArrow: gameState.turnPhase ==
+                                            GameTurnPhase.rollDice &&
                                         gameState.isTurnActiveForPlayer(
                                             twoPlayerDisplayOrder[1].id),
                                     onBuddyRequest: _buddyRequestFor(
@@ -1702,8 +1704,9 @@ class _GameScreenState extends ConsumerState<GameScreen>
 
     if (gameNotifier.currentState.players.length == 4) {
       final gameState = gameNotifier.currentState;
-      final isTurnActive =
-          showTurnArrow && gameState.isTurnActiveForPlayer(playerId);
+      final isTurnActive = showTurnArrow &&
+          gameState.turnPhase == GameTurnPhase.rollDice &&
+          gameState.isTurnActiveForPlayer(playerId);
       final indicatorWidth = math.min(
         210.0,
         (MediaQuery.sizeOf(context).width - 32) / 2,
@@ -1731,7 +1734,6 @@ class _GameScreenState extends ConsumerState<GameScreen>
               child: isTurnActive
                   ? _TurnRollArrow(
                       pointsDown: indicatorsAboveCard,
-                      isLocalTurn: playerId == gameNotifier.onlineLocalPlayerId,
                     )
                   : null,
             ),
@@ -2417,12 +2419,8 @@ class _GameScreenState extends ConsumerState<GameScreen>
 
 class _TurnRollArrow extends StatefulWidget {
   final bool pointsDown;
-  final bool isLocalTurn;
 
-  const _TurnRollArrow({
-    required this.pointsDown,
-    required this.isLocalTurn,
-  });
+  const _TurnRollArrow({required this.pointsDown});
 
   @override
   State<_TurnRollArrow> createState() => _TurnRollArrowState();
@@ -2443,7 +2441,7 @@ class _TurnRollArrowState extends State<_TurnRollArrow>
 
   @override
   Widget build(BuildContext context) {
-    final color = widget.isLocalTurn ? const Color(0xFF00E676) : Colors.white;
+    const color = Colors.white;
     return AnimatedBuilder(
       animation: _pulse,
       builder: (context, child) => Opacity(

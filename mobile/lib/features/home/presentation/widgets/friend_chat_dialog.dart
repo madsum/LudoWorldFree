@@ -389,6 +389,7 @@ class _FriendChatDialogState extends ConsumerState<FriendChatDialog> {
       roomId: match.roomId,
       playerId: match.localPlayerId,
       matchmakingSessionId: match.sessionId,
+      expectedPlayerCount: match.players.length,
     );
     if (!mounted) return;
     if (!connected) {

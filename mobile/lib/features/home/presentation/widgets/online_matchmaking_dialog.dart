@@ -603,6 +603,7 @@ class _OnlineMatchmakingDialogState
           roomId: roomId,
           playerId: localPlayerId,
           matchmakingSessionId: _roomSessionId ?? _matchmakingSessionId,
+          expectedPlayerCount: widget.playerCount,
         );
     if (_isLeavingMatchmaking || !mounted) return;
     if (!connected) {

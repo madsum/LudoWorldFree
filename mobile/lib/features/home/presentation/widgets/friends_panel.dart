@@ -211,6 +211,7 @@ class _FriendsPanelState extends ConsumerState<FriendsPanel> {
       roomId: match.roomId,
       playerId: match.localPlayerId,
       matchmakingSessionId: match.sessionId,
+      expectedPlayerCount: match.players.length,
     );
     if (!mounted) return;
     if (!connected) {

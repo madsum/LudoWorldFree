@@ -23,6 +23,25 @@ import static org.mockito.Mockito.when;
 
 class MatchmakingServiceFourPlayerTest {
     @Test
+    void fourPlayerRoomDoesNotBecomeReadyUntilTheFourthPlayerConnects() {
+        List<UUID> ids = List.of(UUID.randomUUID(), UUID.randomUUID(),
+                UUID.randomUUID(), UUID.randomUUID());
+        List<String> colors = List.of("red", "green", "yellow", "blue");
+        List<MatchmakingTicket> tickets = java.util.stream.IntStream.range(0, 4)
+                .mapToObj(index -> new MatchmakingTicket(ids.get(index), "Player " + index,
+                        null, "World", "🌐", 250, 4, colors.get(index),
+                        "session-" + index))
+                .toList();
+        OnlineMatchRoom room = new OnlineMatchRoom("room", tickets, 250);
+
+        ids.subList(0, 3).forEach(room::connect);
+        assertEquals(OnlineMatchRoom.Status.MATCHED, room.getStatus());
+
+        room.connect(ids.get(3));
+        assertEquals(OnlineMatchRoom.Status.READY, room.getStatus());
+    }
+
+    @Test
     void fourPlayerRoomStartsWithFourUniquePlayersAndKeepsBoardWhenOneLeaves() {
         List<UUID> ids = List.of(UUID.randomUUID(), UUID.randomUUID(),
                 UUID.randomUUID(), UUID.randomUUID());

@@ -578,6 +578,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       roomId: match.roomId,
       playerId: match.localPlayerId,
       matchmakingSessionId: match.sessionId,
+      expectedPlayerCount: match.players.length,
     );
     if (!mounted) return;
     if (!connected) {
