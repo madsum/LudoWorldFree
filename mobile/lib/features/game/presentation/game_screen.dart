@@ -25,6 +25,7 @@ import '../domain/models/ludo_color.dart';
 import '../domain/models/player_model.dart';
 import 'services/voice_call_service.dart';
 import 'controllers/game_controller.dart';
+import 'bell_alert_targets.dart';
 import 'player_board_positioning.dart';
 import 'widgets/exit_game_dialog.dart';
 import 'widgets/emoji_picker_dialog.dart';
@@ -63,6 +64,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
   Timer? _typingIndicatorTimer;
   Timer? _bellAlertTimer;
   Timer? _bellAlertCooldownTimer;
+  Timer? _stopTimerRequestTimeoutTimer;
   DateTime? _bellAlertAllowedAt;
   bool _bellAlertSelectionShowing = false;
   Timer? _opponentDisconnectTimer;
@@ -71,6 +73,8 @@ class _GameScreenState extends ConsumerState<GameScreen>
   bool _buddyRequestDialogShowing = false;
   bool _stopTimerRequestDialogShowing = false;
   bool _requesterStopTimerDialogShowing = false;
+  final Set<String> _seenStopTimerRequestIds = <String>{};
+  final Set<String> _votedOnStopTimerRequestIds = <String>{};
   bool _stopTimerRequestPending = false;
   bool _stopTimerRequestAcknowledged = false;
   String? _pendingStopTimerResultMessage;
@@ -178,27 +182,13 @@ class _GameScreenState extends ConsumerState<GameScreen>
           _showDiceTimerRequestSentDialog();
         } else if (message['type'] == 'dice_timer_stop_requested') {
           unawaited(_showIncomingDiceTimerStopRequest(message, gameNotifier));
-        } else if (message['type'] == 'dice_timer_stop_accepted') {
-          gameNotifier.disableTurnTimerForFriendlyChat();
-          if (mounted) {
-            final requesterId = message['requesterPlayerId']?.toString();
-            if (requesterId == gameNotifier.onlineLocalPlayerId) {
-              _resolveStopTimerRequest(
-                'Your dice timer stop request was accepted.',
-              );
-            } else {
-              _showVoiceCallMessage(
-                'The dice timer is stopped. The current player can roll when ready.',
-              );
-            }
-          }
-        } else if (message['type'] == 'dice_timer_stop_declined' && mounted) {
-          final requesterId = message['requesterPlayerId']?.toString();
-          if (requesterId == gameNotifier.onlineLocalPlayerId) {
-            _resolveStopTimerRequest(
-              'Your dice timer stop request was declined.',
-            );
-          }
+        } else if (message['type'] == 'dice_timer_vote_update') {
+          _handleDiceTimerVoteUpdate(message, gameNotifier);
+        } else if (message['type'] == 'error' &&
+            message['code'] == 'DICE_TIMER_VOTE_REJECTED' &&
+            mounted) {
+          _showVoiceCallMessage(message['message']?.toString() ??
+              'This vote is no longer active.');
         } else if (message['type'] == 'bell_alert') {
           unawaited(_handleBellAlert(message));
         } else if (message['type'] == 'bell_alert_sent') {
@@ -230,8 +220,11 @@ class _GameScreenState extends ConsumerState<GameScreen>
         } else if (message['type'] == 'error' &&
             (message['code'] == 'DICE_TIMER_REQUEST_UNAVAILABLE' ||
                 message['code'] == 'DICE_TIMER_REQUEST_FAILED' ||
+                message['code'] == 'DICE_TIMER_REQUEST_PENDING' ||
                 message['code'] == 'DICE_TIMER_RESPONSE_FAILED') &&
             mounted) {
+          _stopTimerRequestPending = false;
+          _stopTimerRequestTimeoutTimer?.cancel();
           _showVoiceCallMessage(message['message']?.toString() ??
               'No other player is connected to receive this request.');
         } else if (message['type'] == 'player_left' ||
@@ -356,10 +349,9 @@ class _GameScreenState extends ConsumerState<GameScreen>
           final rolledThreeSixes = previous.consecutiveSixes == 2 &&
               next.consecutiveSixes == 0 &&
               next.lastRolledDiceValue == 6;
-          final completedRoll =
-              previous.turnPhase == GameTurnPhase.animating &&
-                  next.turnPhase != GameTurnPhase.animating &&
-                  !next.isDiceRolling;
+          final completedRoll = previous.turnPhase == GameTurnPhase.animating &&
+              next.turnPhase != GameTurnPhase.animating &&
+              !next.isDiceRolling;
           final rolledSix = completedRoll &&
               next.lastRolledDiceValue == 6 &&
               (next.consecutiveSixes > previous.consecutiveSixes ||
@@ -591,6 +583,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
     _typingIndicatorTimer?.cancel();
     _bellAlertTimer?.cancel();
     _bellAlertCooldownTimer?.cancel();
+    _stopTimerRequestTimeoutTimer?.cancel();
     _opponentDisconnectTimer?.cancel();
     unawaited(ref.read(gameAudioServiceProvider).stopAllAudio());
     _chatMessages.dispose();
@@ -623,12 +616,15 @@ class _GameScreenState extends ConsumerState<GameScreen>
         ref.read(gameControllerProvider.notifier).onlineLocalPlayerId;
     final sender = gameState.players.where((player) => player.id == senderId);
     final target = gameState.players.where((player) => player.id == targetId);
-    if (sender.isEmpty || target.isEmpty || !mounted) return;
-    _playBellAlertSound();
-    if (targetId == localPlayerId) {
-      unawaited(_vibrateForBellAlert());
-      _showBellAlertText(target.first.color);
+    if (sender.isEmpty ||
+        target.isEmpty ||
+        targetId != localPlayerId ||
+        !mounted) {
+      return;
     }
+    _playBellAlertSound();
+    unawaited(_vibrateForBellAlert());
+    _showBellAlertText(target.first.color);
   }
 
   void _showBellAlertText(LudoColor playerColor) {
@@ -650,7 +646,9 @@ class _GameScreenState extends ConsumerState<GameScreen>
   }
 
   void _playBellAlertSound() {
-    ref.read(gameAudioServiceProvider).playEffect('audio/play-fast.mp3');
+    unawaited(ref
+        .read(gameAudioServiceProvider)
+        .playEffectAfterSettingsLoaded('audio/play-fast.mp3'));
   }
 
   Future<void> _openBellAlertTargetPicker() async {
@@ -667,14 +665,14 @@ class _GameScreenState extends ConsumerState<GameScreen>
     final gameState = ref.read(gameControllerProvider);
     if (!gameNotifier.isOnlineMode ||
         gameState.isGameOver ||
-        _bellAlertSelectionShowing) return;
-    final targets = gameState.players
-        .where((player) =>
-            !player.isBot &&
-            !player.isEliminated &&
-            player.id != gameNotifier.onlineLocalPlayerId &&
-            !_disconnectedOnlinePlayerIds.contains(player.id))
-        .toList(growable: false);
+        _bellAlertSelectionShowing) {
+      return;
+    }
+    final targets = bellAlertTargets(
+      players: gameState.players,
+      localPlayerId: gameNotifier.onlineLocalPlayerId,
+      disconnectedPlayerIds: _disconnectedOnlinePlayerIds,
+    );
     if (targets.isEmpty) return;
 
     _bellAlertSelectionShowing = true;
@@ -684,19 +682,24 @@ class _GameScreenState extends ConsumerState<GameScreen>
         context: context,
         builder: (dialogContext) => AlertDialog(
           title: const Text('Play fast'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (final player in targets)
-                ListTile(
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 320),
+            child: ListView.builder(
+              shrinkWrap: true,
+              itemCount: targets.length,
+              itemBuilder: (context, index) {
+                final player = targets[index];
+                return ListTile(
+                  key: ValueKey('play_fast_target_${player.id}'),
                   leading: CircleAvatar(
                     backgroundColor: player.color.color,
                     radius: 14,
                   ),
                   title: Text(player.name),
                   onTap: () => Navigator.of(dialogContext).pop(player.id),
-                ),
-            ],
+                );
+              },
+            ),
           ),
           actions: [
             TextButton(
@@ -2059,9 +2062,23 @@ class _GameScreenState extends ConsumerState<GameScreen>
         .requestDiceTimerStop(localPlayer.first.name);
     if (!sent) {
       _stopTimerRequestPending = false;
+      _stopTimerRequestTimeoutTimer?.cancel();
       _showVoiceCallMessage(
           'Could not send the dice timer stop request. Reconnecting…');
+      return;
     }
+    _stopTimerRequestTimeoutTimer?.cancel();
+    _stopTimerRequestTimeoutTimer = Timer(const Duration(seconds: 60), () {
+      if (!mounted || !_stopTimerRequestPending) return;
+      _stopTimerRequestPending = false;
+      _stopTimerRequestAcknowledged = false;
+      _pendingStopTimerResultMessage = null;
+      if (_requesterStopTimerDialogShowing) {
+        _requesterStopTimerDialogShowing = false;
+        unawaited(Navigator.of(context, rootNavigator: true).maybePop());
+      }
+      _showVoiceCallMessage('The timer vote expired. You can request again.');
+    });
   }
 
   void _showDiceTimerRequestSentDialog() {
@@ -2069,6 +2086,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
     _stopTimerRequestAcknowledged = true;
     final pendingResult = _pendingStopTimerResultMessage;
     if (pendingResult != null) {
+      _stopTimerRequestTimeoutTimer?.cancel();
       _pendingStopTimerResultMessage = null;
       _stopTimerRequestPending = false;
       _showVoiceCallMessage(pendingResult);
@@ -2082,7 +2100,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
       builder: (dialogContext) => AlertDialog(
         title: const Text('Request sent'),
         content: const Text(
-          'Waiting for the other players to accept or decline your request.',
+          'Waiting for the other players to reach a voting majority.',
         ),
       ),
     ).whenComplete(() => _requesterStopTimerDialogShowing = false));
@@ -2095,16 +2113,59 @@ class _GameScreenState extends ConsumerState<GameScreen>
         _pendingStopTimerResultMessage = message;
         return;
       }
+      _stopTimerRequestTimeoutTimer?.cancel();
       _stopTimerRequestPending = false;
       _showVoiceCallMessage(message);
       return;
     }
 
+    _stopTimerRequestTimeoutTimer?.cancel();
     _stopTimerRequestPending = false;
     _requesterStopTimerDialogShowing = false;
     unawaited(Navigator.of(context, rootNavigator: true)
         .maybePop()
         .then((_) => _showVoiceCallMessage(message)));
+  }
+
+  void _handleDiceTimerVoteUpdate(
+    Map<String, dynamic> message,
+    GameNotifier gameNotifier,
+  ) {
+    if (!mounted) return;
+    final requestId = message['requestId']?.toString();
+    final status = message['status']?.toString();
+    final approvals = (message['approveCount'] as num?)?.toInt() ?? 0;
+    final denials = (message['denyCount'] as num?)?.toInt() ?? 0;
+    final voterCount = (message['voterCount'] as num?)?.toInt() ?? 0;
+    if (requestId == null || requestId.isEmpty || status == null) return;
+
+    if (status == 'APPROVED') {
+      gameNotifier.disableTurnTimerForFriendlyChat();
+      if (message['requesterPlayerId']?.toString() ==
+          gameNotifier.onlineLocalPlayerId) {
+        _resolveStopTimerRequest(
+            'The timer vote passed. The dice timer is off.');
+      } else {
+        TopNotice.show(
+            context, 'The timer vote passed. The dice timer is off.');
+      }
+      return;
+    }
+    if (status == 'REJECTED') {
+      final result =
+          'The timer vote was rejected ($approvals approved, $denials declined).';
+      if (message['requesterPlayerId']?.toString() ==
+          gameNotifier.onlineLocalPlayerId) {
+        _resolveStopTimerRequest(result);
+      } else {
+        TopNotice.show(context, result);
+      }
+      return;
+    }
+    TopNotice.show(
+      context,
+      'Timer vote: $approvals approved, $denials declined of $voterCount.',
+    );
   }
 
   Future<void> _showIncomingDiceTimerStopRequest(
@@ -2113,17 +2174,41 @@ class _GameScreenState extends ConsumerState<GameScreen>
   ) async {
     if (!mounted || _stopTimerRequestDialogShowing) return;
     final requestId = message['requestId']?.toString() ?? '';
-    if (requestId.isEmpty) return;
+    if (requestId.isEmpty ||
+        _seenStopTimerRequestIds.contains(requestId) ||
+        _votedOnStopTimerRequestIds.contains(requestId)) {
+      return;
+    }
     final requesterId = message['requesterPlayerId']?.toString();
     if (requesterId == gameNotifier.onlineLocalPlayerId) return;
+    final eligibleVoterIds =
+        (message['eligibleVoterIds'] as List<dynamic>? ?? const <dynamic>[])
+            .map((id) => id.toString())
+            .toSet();
+    final localPlayerId = gameNotifier.onlineLocalPlayerId;
+    if (localPlayerId == null || !eligibleVoterIds.contains(localPlayerId)) {
+      return;
+    }
     final expiresAt = (message['expiresAt'] as num?)?.toInt() ?? 0;
-    if (expiresAt == 0) return;
+    if (expiresAt <= DateTime.now().millisecondsSinceEpoch) return;
+    final approvals = (message['approveCount'] as num?)?.toInt() ?? 0;
+    final denials = (message['denyCount'] as num?)?.toInt() ?? 0;
+    final voterCount =
+        (message['voterCount'] as num?)?.toInt() ?? eligibleVoterIds.length;
     final requesterIndex = gameNotifier.currentState.players
         .indexWhere((player) => player.id == requesterId);
     final playerLabel =
         requesterIndex < 0 ? 'Player' : 'Player ${requesterIndex + 1}';
     final requesterName = message['requesterName']?.toString() ?? 'Player';
     _stopTimerRequestDialogShowing = true;
+    final dialogExpiryTimer = Timer(
+      Duration(milliseconds: expiresAt - DateTime.now().millisecondsSinceEpoch),
+      () {
+        if (mounted && _stopTimerRequestDialogShowing) {
+          unawaited(Navigator.of(context, rootNavigator: true).maybePop());
+        }
+      },
+    );
     bool? accepted;
     try {
       accepted = await showDialog<bool>(
@@ -2133,7 +2218,8 @@ class _GameScreenState extends ConsumerState<GameScreen>
           title: const Text('Dice timer stop request'),
           content: Text(
             '$playerLabel ($requesterName) requested to turn off the dice '
-            'timer for this game.',
+            'timer for this game. Vote with the other eligible players '
+            '($voterCount voters; $approvals approved, $denials declined).',
           ),
           actions: [
             TextButton(
@@ -2148,15 +2234,23 @@ class _GameScreenState extends ConsumerState<GameScreen>
         ),
       );
     } finally {
+      dialogExpiryTimer.cancel();
       _stopTimerRequestDialogShowing = false;
     }
     if (!mounted || accepted == null) return;
-    ref.read(webSocketServiceProvider).respondToDiceTimerStop(
+    final sent = ref.read(webSocketServiceProvider).respondToDiceTimerStop(
           requestId: requestId,
           requesterPlayerId: requesterId ?? '',
           expiresAt: expiresAt,
           accept: accepted,
         );
+    if (sent) {
+      _seenStopTimerRequestIds.add(requestId);
+      _votedOnStopTimerRequestIds.add(requestId);
+    } else {
+      _showVoiceCallMessage(
+          'Could not send your vote. Reconnect and try again.');
+    }
   }
 
   Future<void> _chooseVoiceCallTarget(

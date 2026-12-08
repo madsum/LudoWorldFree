@@ -574,11 +574,11 @@ public class MatchmakingService {
         // follows the same order so timeout/cancel requests cannot deadlock a
         // match that is being created at the same time.
         MatchmakingTicket ticketSnapshot = ticketRepository.findById(playerId).orElse(null);
-        List<OnlineMatchRoom> roomSnapshots = roomRepository.findActiveForPlayer(
+        List<OnlineMatchRoomRepository.QueueLaneSnapshot> roomSnapshots = roomRepository.findActiveQueueLanesForPlayer(
                 playerId, ACTIVE_STATUSES);
-        OnlineMatchRoom matchingRoomSnapshot = roomSnapshots.stream()
+        OnlineMatchRoomRepository.QueueLaneSnapshot matchingRoomSnapshot = roomSnapshots.stream()
                 .filter(room -> sessionId == null || sessionId.isBlank()
-                        || sessionId.equals(room.sessionIdOf(playerId)))
+                        || sessionId.equals(roomSessionId(room, playerId)))
                 .findFirst().orElse(null);
         if (ticketSnapshot != null
                 && (sessionId == null || sessionId.isBlank()
@@ -604,6 +604,14 @@ public class MatchmakingService {
                 cancelOrFinish(room);
             }
         }
+    }
+
+    private String roomSessionId(OnlineMatchRoomRepository.QueueLaneSnapshot room, UUID playerId) {
+        if (playerId.equals(room.getPlayerAId())) return room.getPlayerASessionId();
+        if (playerId.equals(room.getPlayerBId())) return room.getPlayerBSessionId();
+        if (playerId.equals(room.getPlayerCId())) return room.getPlayerCSessionId();
+        if (playerId.equals(room.getPlayerDId())) return room.getPlayerDSessionId();
+        return null;
     }
 
     @Transactional

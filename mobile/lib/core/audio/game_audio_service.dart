@@ -383,6 +383,11 @@ class GameAudioService extends ChangeNotifier with WidgetsBindingObserver {
     }));
   }
 
+  Future<void> playEffectAfterSettingsLoaded(String asset) async {
+    await _settingsReady;
+    playEffect(asset);
+  }
+
   void stopEffect(String asset) {
     if (_currentEffectAsset != asset) return;
     final requestId = ++_effectRequestId;

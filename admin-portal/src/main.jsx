@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
-  Activity, AlertTriangle, ArrowDownRight, ArrowUpRight, Bell, Check, CheckCheck,
+  Activity, AlertTriangle, ArrowDownRight, ArrowUpRight, Bell, Check, CheckCheck, Cloud,
   ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Clock3, Command, Gamepad2,
   LayoutDashboard, LogOut, MessageCircle, MessageSquare, MoreHorizontal, Plus,
   Radio, RefreshCw, Search, Send, Settings2, ShieldCheck, Smartphone, Sparkles, Trash2,
@@ -23,6 +23,7 @@ function App(){
   const [username,setUsername]=useState(localStorage.getItem('lwf-admin-user')||'');
   const [page,setPage]=useState('Overview');
   const [online,setOnline]=useState(0);
+  const [cloudOverview,setCloudOverview]=useState(null);
   const [onlinePlayers,setOnlinePlayers]=useState([]);
   const [onlinePlayersError,setOnlinePlayersError]=useState('');
   const [selectedOnlinePlayer,setSelectedOnlinePlayer]=useState(null);
@@ -43,11 +44,12 @@ function App(){
     if(!res.ok)throw new Error(data?.message||data?.detail||data?.error||`Request failed (${res.status})`);return data;
   };
   const load=async()=>{
-    const results=await Promise.allSettled([request('/admin/stats'),request('/admin/announcements'),request('/admin/feedback'),request('/admin/online-players')]);
-    const [stats,announcementRows,feedbackRows,playerRows]=results;
+    const results=await Promise.allSettled([request('/admin/stats'),request('/admin/announcements'),request('/admin/feedback'),request('/admin/online-players'),request('/admin/cloud/overview')]);
+    const [stats,announcementRows,feedbackRows,playerRows,cloudRows]=results;
     const failure=results.find(result=>result.status==='rejected');
     if(failure&&/401|Authentication/.test(failure.reason?.message||'')){setToken('');localStorage.removeItem('lwf-admin-token');return;}
     if(stats.status==='fulfilled')setOnline(Number(stats.value.onlinePlayers)||0);
+    if(cloudRows.status==='fulfilled')setCloudOverview(cloudRows.value);
     if(announcementRows.status==='fulfilled')setAnnouncements(announcementRows.value);
     if(feedbackRows.status==='fulfilled'){
       const rows=feedbackRows.value;
@@ -84,7 +86,7 @@ function App(){
   }),[feedback,filter,search]);
   const updateFeedback=async(id,fields)=>{const row=await request(`/admin/feedback/${id}`,{method:'PATCH',body:JSON.stringify(fields)});setFeedback(xs=>xs.map(f=>f.id===id?row:f));setSelected(row);return row};
   const loadFeedbackMessages=useCallback(id=>request(`/admin/feedback/${id}/messages`),[token]);
-  const nav=[['Overview',LayoutDashboard],['Online Players',Users],['Broadcasts',Radio],['Feedback',MessageSquare]];
+  const nav=[['Overview',LayoutDashboard],['Online Players',Users],['Broadcasts',Radio],['Feedback',MessageSquare],['Cloud & Cost',Cloud]];
   if(!token)return <Login onSubmit={login} busy={busy} toast={toast}/>;
   return <div className="app-shell">
     <aside className="sidebar">
@@ -103,10 +105,29 @@ function App(){
         {page==='Online Players'&&<OnlinePlayersPage players={onlinePlayers} onlineCount={online} loadError={onlinePlayersError} selected={selectedOnlinePlayer} setSelected={setSelectedOnlinePlayer} refresh={()=>{setRefresh(x=>x+1)}} />}
         {page==='Broadcasts'&&<BroadcastPage announcements={announcements} form={form} updateForm={updateForm} applyTemplate={applyTemplate} submit={sendBroadcast} busy={busy} resend={resend} viewDetails={viewAnnouncement} />}
         {page==='Feedback'&&<FeedbackPage feedback={feedbackFiltered} allCount={feedback.length} unreadCount={unread} filter={filter} setFilter={setFilter} search={search} setSearch={setSearch} selected={selected} setSelected={setSelected} update={updateFeedback} loadMessages={loadFeedbackMessages} remove={async id=>{try{await request(`/admin/feedback/${id}`,{method:'DELETE'});setSelected(null);setRefresh(x=>x+1);notify('Feedback deleted')}catch(e){notify(e.message)}}}/>}
+        {page==='Cloud & Cost'&&<CloudPage data={cloudOverview} refresh={()=>setRefresh(x=>x+1)}/>}
       </div>
     </main>
     {toast&&<div className="toast"><Check size={16}/>{toast}</div>}
   </div>
+}
+
+function CloudPage({data,refresh}){
+ const cost=data?.cost||{};const metrics=data?.metrics||{};const backend=data?.backend||{};
+ const database=metrics.database||{};
+ const money=value=>value==null?'—':`${cost.currency||''} ${Number(value).toFixed(2)}`.trim();
+ const metric=(value,suffix='')=>value==null?'—':`${Number(value).toLocaleString()}${suffix}`;
+ return <><div className="page-heading"><div><div className="eyebrow">GOOGLE CLOUD <span className="eyebrow-line"/></div><h1>Cloud &amp; cost</h1><p className="subheading">Billing and live capacity for the game backend.</p></div><button className="secondary-button" onClick={refresh}><RefreshCw size={14}/> Refresh</button></div>
+  {metrics.alerts?.length>0&&<div className="cloud-alert"><AlertTriangle size={18}/><div><b>Capacity needs review</b>{metrics.alerts.map(x=><p key={x}>{x}</p>)}</div></div>}
+  <div className="cloud-section"><div className="panel-head"><div><h2>Month-to-date Google Cloud cost</h2><p>Billing export costs for this project</p></div><span className="table-count">{cost.period||'BigQuery billing export'}</span></div>
+   {cost.available?<><div className="cloud-total">{money(cost.total)} <small>month to date</small></div><div className="table-scroll"><table><thead><tr><th>SERVICE</th><th>SKU</th><th>COST</th></tr></thead><tbody>{(cost.lineItems||[]).map((row,index)=><tr key={`${row.service}-${row.sku}-${index}`}><td>{row.service}</td><td>{row.sku}</td><td>{money(row.cost)}</td></tr>)}</tbody></table></div><p className="cloud-footnote">{cost.note} Export updated {cost.asOf?new Date(cost.asOf).toLocaleString():'—'}.</p></>:<div className="cloud-setup"><b>Billing export needs setup</b><p>{cost.message||'Enable Cloud Billing export to BigQuery and configure the export table on the backend.'}</p><small>Cloud Monitoring capacity data is available independently below.</small></div>}
+  </div>
+  <div className="cloud-section"><div className="panel-head"><div><h2>Backend load</h2><p>{backend.service||'Cloud Run'} · {backend.region||'Region unavailable'} · {metrics.sampleWindow||'Live metrics'}</p></div><span className={`status-tag ${metrics.status==='healthy'?'active':'ended'}`}><i/>{metrics.available?(metrics.status==='healthy'?'Healthy':'Review capacity'):'Metrics unavailable'}</span></div>
+   {metrics.available?<div className="cloud-metrics">{[['CPU utilization',metric(metrics.cpuPercent,'%')],['Memory utilization',metric(metrics.memoryPercent,'%')],['Active instances',metric(metrics.instanceCount,` / ${backend.maxInstances??'—'}`)],['P95 concurrent requests',metric(metrics.maxConcurrentRequests,` / ${backend.concurrencyPerInstance??'—'}`)],['Requests · last 5 min',metric(metrics.requestsLastFiveMinutes)]].map(([label,value])=><div className="cloud-metric" key={label}><span>{label}</span><b>{value}</b></div>)}</div>:<div className="cloud-setup"><b>Live metrics unavailable</b><p>{metrics.message||'Configure Cloud Monitoring access for the backend runtime service account.'}</p></div>}
+   <p className="cloud-footnote">Configured capacity: {backend.cpu||'—'} vCPU · {backend.memory||'—'} memory · maximum {backend.maxInstances??'—'} instances. Alerts recommend configuration changes; they do not scale the service automatically.</p>
+  </div>
+  <div className="cloud-section"><div className="panel-head"><div><h2>Cloud SQL resource use</h2><p>{backend.sqlInstance||'Cloud SQL instance'} · sampled by Cloud Monitoring</p></div></div>{database.available?<div className="cloud-metrics">{[['CPU utilization',metric(database.cpuPercent,'%')],['Memory utilization',metric(database.memoryPercent,'%')],['PostgreSQL connections',metric(database.connections)]].map(([label,value])=><div className="cloud-metric" key={label}><span>{label}</span><b>{value}</b></div>)}</div>:<div className="cloud-setup"><p>{database.message||'Cloud SQL metrics are unavailable.'}</p></div>}</div>
+ </>;
 }
 
 function Login({onSubmit,busy,toast}){return <div className="login-screen"><div className="login-orbit orbit-a"/><div className="login-orbit orbit-b"/><form className="login-card" onSubmit={onSubmit}><div className="login-brand"><div className="brand-mark"><Gamepad2 size={22}/></div><span>LUDO WORLD <b>FREE</b></span></div><div className="login-kicker"><ShieldCheck size={14}/> SECURE ADMIN ACCESS</div><h1>Welcome back</h1><p>Sign in to your command center and keep the game moving.</p><label>Username<input name="username" autoComplete="username" placeholder="Your admin username" required/></label><label>Password<input name="password" type="password" autoComplete="current-password" placeholder="Enter your password" required/></label><button className="primary-button login-submit" disabled={busy}>{busy?'Signing in…':'Sign in'}<ChevronRight size={17}/></button><div className="login-foot"><span className="live-dot"/> Protected with JWT authentication</div>{toast&&<div className="login-error"><AlertTriangle size={15}/>{toast}</div>}</form><div className="login-copyright">LUDO WORLD FREE · ADMIN CONSOLE <span>v1.0</span></div></div>}

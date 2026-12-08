@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ludoworldfree.backend.service.MatchmakingService;
 import com.ludoworldfree.backend.service.MatchmakingService.RoomSnapshot;
 import com.ludoworldfree.backend.service.OnlineMatchChatService;
+import com.ludoworldfree.backend.service.DiceTimerVoteService;
 import com.ludoworldfree.backend.model.OnlineMatchStateEvent;
 import com.ludoworldfree.backend.realtime.DatabaseRealtimeEventBus;
 import com.ludoworldfree.backend.admin.AdminOnlinePresenceService;
@@ -17,6 +18,7 @@ import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
 import org.springframework.web.socket.handler.TextWebSocketHandler;
+import org.springframework.web.socket.handler.ConcurrentWebSocketSessionDecorator;
 import org.springframework.web.util.UriComponentsBuilder;
 
 import java.io.IOException;
@@ -33,6 +35,8 @@ public class GameRoomWebSocketHandler extends TextWebSocketHandler {
     private static final Logger log = LoggerFactory.getLogger(GameRoomWebSocketHandler.class);
     private static final int MAX_MESSAGE_CHARS = 64_000;
     private static final long BELL_ALERT_COOLDOWN_MILLIS = 40_000;
+    private static final int SEND_TIME_LIMIT_MILLIS = 10_000;
+    private static final int SEND_BUFFER_SIZE_LIMIT_BYTES = 64 * 1024;
     private static final String ROOM_ATTRIBUTE = "gameRoomId";
     private static final String PLAYER_ATTRIBUTE = "gamePlayerId";
     private static final Set<String> GAME_EMOJIS = Set.of(
@@ -42,9 +46,11 @@ public class GameRoomWebSocketHandler extends TextWebSocketHandler {
     private final ObjectMapper objectMapper;
     private final MatchmakingService matchmakingService;
     private final OnlineMatchChatService onlineMatchChatService;
+    private final DiceTimerVoteService diceTimerVoteService;
     private final DatabaseRealtimeEventBus realtimeEvents;
     private final AdminOnlinePresenceService onlinePresence;
     private final Map<String, LocalRoom> localRooms = new ConcurrentHashMap<>();
+    private final Map<String, WebSocketSession> sendSessions = new ConcurrentHashMap<>();
 
     public int connectedPlayerCount() {
         return connectedPlayerIds().size();
@@ -84,11 +90,13 @@ public class GameRoomWebSocketHandler extends TextWebSocketHandler {
     public GameRoomWebSocketHandler(ObjectMapper objectMapper,
                                     MatchmakingService matchmakingService,
                                     OnlineMatchChatService onlineMatchChatService,
+                                    DiceTimerVoteService diceTimerVoteService,
                                     DatabaseRealtimeEventBus realtimeEvents,
                                     AdminOnlinePresenceService onlinePresence) {
         this.objectMapper = objectMapper;
         this.matchmakingService = matchmakingService;
         this.onlineMatchChatService = onlineMatchChatService;
+        this.diceTimerVoteService = diceTimerVoteService;
         this.realtimeEvents = realtimeEvents;
         this.onlinePresence = onlinePresence;
     }
@@ -304,53 +312,95 @@ public class GameRoomWebSocketHandler extends TextWebSocketHandler {
             LocalConnection sender = localRoom.sessions.get(playerId);
             if (sender == null || sender.session != session) return;
             RoomSnapshot snapshot = matchmakingService.getRoomSnapshot(localRoom.id);
-            boolean hasRecipient = snapshot != null && snapshot.playerIds().stream()
-                    .anyMatch(otherId -> !otherId.equals(playerId)
-                            && snapshot.isConnected(otherId));
-            if (!hasRecipient) {
+            if (snapshot == null || snapshot.latestStateJson() == null
+                    || snapshot.status() != com.ludoworldfree.backend.model.OnlineMatchRoom.Status.READY) {
                 sendError(session, "DICE_TIMER_REQUEST_UNAVAILABLE",
                         "No other player is connected to receive this request.");
                 return;
             }
             try {
-                String request = objectMapper.writeValueAsString(Map.of(
-                        "type", "dice_timer_stop_requested",
-                        "requestId", UUID.randomUUID().toString(),
-                        "requesterName", requesterName,
-                        "expiresAt", System.currentTimeMillis() + 60_000));
-                onlineMatchChatService.saveControlEvent(localRoom.id, playerId, request);
-                send(sender.session, Map.of("type", "dice_timer_stop_request_sent"));
+                JsonNode state = objectMapper.readTree(snapshot.latestStateJson());
+                if (state.path("isGameOver").asBoolean()
+                        || state.path("turnTimerDisabled").asBoolean()) {
+                    sendError(session, "DICE_TIMER_REQUEST_UNAVAILABLE",
+                            "The dice timer is already stopped or the game has ended.");
+                    return;
+                }
             } catch (Exception exception) {
-                sendError(session, "DICE_TIMER_REQUEST_FAILED",
-                        "The dice timer stop request could not be sent.");
+                sendError(session, "DICE_TIMER_REQUEST_UNAVAILABLE",
+                        "The current game state is not available.");
+                return;
             }
+            List<UUID> eligibleVoters = snapshot.playerIds().stream()
+                    .filter(otherId -> !otherId.equals(playerId))
+                    .filter(snapshot::isConnected)
+                    .toList();
+            if (eligibleVoters.isEmpty()) {
+                sendError(session, "DICE_TIMER_REQUEST_UNAVAILABLE",
+                        "No other player is connected to receive this request.");
+                return;
+            }
+            UUID requestId = UUID.randomUUID();
+            long expiresAt = System.currentTimeMillis() + 60_000;
+            DiceTimerVoteService.VoteUpdate request = diceTimerVoteService.start(
+                    localRoom.id, playerId, eligibleVoters, requestId, expiresAt);
+            if (request == null) {
+                sendError(session, "DICE_TIMER_REQUEST_PENDING",
+                        "A timer vote is already in progress or no voters are available.");
+                return;
+            }
+            broadcast(localRoom, Map.of(
+                    "type", "dice_timer_stop_requested",
+                    "requestId", requestId.toString(),
+                    "requesterPlayerId", playerId.toString(),
+                    "requesterName", requesterName,
+                    "eligibleVoterIds", eligibleVoters.stream().map(UUID::toString).toList(),
+                    "approveCount", 0,
+                    "denyCount", 0,
+                    "voterCount", eligibleVoters.size(),
+                    "expiresAt", expiresAt));
+            send(sender.session, Map.of("type", "dice_timer_stop_request_sent"));
         }
     }
 
     private void respondToDiceTimerStop(WebSocketSession session, LocalRoom localRoom,
                                         UUID playerId, JsonNode payload) {
         String requestId = payload.path("requestId").asText("");
-        String requesterPlayerId = payload.path("requesterPlayerId").asText("");
-        long expiresAt = payload.path("expiresAt").asLong(0);
-        if (requestId.isBlank() || !payload.path("accept").isBoolean()
-                || expiresAt < System.currentTimeMillis()) return;
+        if (requestId.isBlank() || !payload.path("accept").isBoolean()) return;
         synchronized (localRoom) {
             LocalConnection responder = localRoom.sessions.get(playerId);
-            UUID requesterId = parsePlayerId(requesterPlayerId);
-            if (responder == null || responder.session != session || requesterId == null
-                    || requesterId.equals(playerId)
-                    || !matchmakingService.isPlayerInRoom(requesterId, localRoom.id)) return;
-            try {
-                String response = objectMapper.writeValueAsString(Map.of(
-                        "type", "dice_timer_stop_response",
-                        "requestId", requestId,
-                        "requesterPlayerId", requesterId.toString(),
-                        "accept", payload.path("accept").asBoolean(),
-                        "expiresAt", expiresAt));
-                onlineMatchChatService.saveControlEvent(localRoom.id, playerId, response);
-            } catch (Exception exception) {
-                sendError(session, "DICE_TIMER_RESPONSE_FAILED",
-                        "The dice timer stop response could not be sent.");
+            if (responder == null || responder.session != session) return;
+            UUID parsedRequestId = parsePlayerId(requestId);
+            if (parsedRequestId == null) return;
+            DiceTimerVoteService.VoteUpdate result = diceTimerVoteService.vote(
+                    localRoom.id, parsedRequestId, playerId,
+                    payload.path("accept").asBoolean());
+            if (result == null) {
+                sendError(session, "DICE_TIMER_VOTE_REJECTED",
+                        "This vote is stale, duplicated, or you are not eligible to vote.");
+                return;
+            }
+            broadcast(localRoom, Map.of(
+                    "type", "dice_timer_vote_update",
+                    "requestId", result.requestId().toString(),
+                    "requesterPlayerId", result.requesterId().toString(),
+                    "voterPlayerId", result.voterId().toString(),
+                    "status", result.status(),
+                    "approveCount", result.approveCount(),
+                    "denyCount", result.denyCount(),
+                    "voterCount", result.voterCount()));
+            if ("APPROVED".equals(result.status())) {
+                broadcast(localRoom, Map.of(
+                        "type", "dice_timer_stop_accepted",
+                        "requestId", result.requestId().toString(),
+                        "requesterPlayerId", result.requesterId().toString()));
+            } else if ("REJECTED".equals(result.status())) {
+                sendPlayer(localRoom, result.requesterId(), Map.of(
+                        "type", "dice_timer_stop_declined",
+                        "requestId", result.requestId().toString(),
+                        "requesterPlayerId", result.requesterId().toString(),
+                        "approveCount", result.approveCount(),
+                        "denyCount", result.denyCount()));
             }
         }
     }
@@ -384,7 +434,7 @@ public class GameRoomWebSocketHandler extends TextWebSocketHandler {
                 return;
             }
             localRoom.lastBellAlertAt.put(playerId, now);
-            broadcast(localRoom, Map.of(
+            sendPlayer(localRoom, targetPlayerId, Map.of(
                     "type", "bell_alert",
                     "senderPlayerId", playerId.toString(),
                     "targetPlayerId", targetPlayerId.toString(),
@@ -661,51 +711,12 @@ public class GameRoomWebSocketHandler extends TextWebSocketHandler {
                     "isTyping", "TYPING_START".equals(event.eventType())));
             return;
         }
-        if ("GAME_CONTROL".equals(event.eventType())) {
-            relayGameControlEvent(localRoom, event);
-            return;
-        }
+        if ("GAME_CONTROL".equals(event.eventType())) return;
         broadcastLocal(localRoom, Map.of(
                 "type", "chat",
                 "playerId", event.playerId().toString(),
                 "text", event.text(),
                 "sentAt", event.createdAt().toEpochMilli()));
-    }
-
-    private void relayGameControlEvent(LocalRoom localRoom,
-                                       OnlineMatchChatService.ChatEvent event) {
-        try {
-            JsonNode payload = objectMapper.readTree(event.text());
-            String type = payload.path("type").asText("");
-            if (payload.path("expiresAt").asLong(0) < System.currentTimeMillis()) return;
-            if ("dice_timer_stop_requested".equals(type)) {
-                Map<String, Object> request = objectMapper.convertValue(payload, Map.class);
-                request.put("requesterPlayerId", event.playerId().toString());
-                for (LocalConnection connection : localRoom.sessions.values()) {
-                    if (!connection.playerId.equals(event.playerId())) {
-                        send(connection.session, request);
-                    }
-                }
-            } else if ("dice_timer_stop_response".equals(type)) {
-                boolean accepted = payload.path("accept").asBoolean(false);
-                Map<String, Object> response = objectMapper.convertValue(payload, Map.class);
-                response.put("type", accepted
-                        ? "dice_timer_stop_accepted" : "dice_timer_stop_declined");
-                response.put("responderPlayerId", event.playerId().toString());
-                if (accepted) {
-                    broadcastLocal(localRoom, response);
-                } else {
-                    UUID requesterId = parsePlayerId(
-                            payload.path("requesterPlayerId").asText(null));
-                    LocalConnection requester = requesterId == null
-                            ? null : localRoom.sessions.get(requesterId);
-                    if (requester != null) send(requester.session, response);
-                }
-            }
-        } catch (Exception exception) {
-            log.warn("Could not relay a game control event in room {}: {}",
-                    localRoom.id, exception.getMessage());
-        }
     }
 
     private void relayStateEvents(LocalRoom localRoom, RoomSnapshot snapshot) {
@@ -752,6 +763,7 @@ public class GameRoomWebSocketHandler extends TextWebSocketHandler {
 
     @Override
     public void afterConnectionClosed(WebSocketSession session, CloseStatus status) {
+        sendSessions.remove(session.getId());
         onlinePresence.disconnected(session.getId());
         String roomId = (String) session.getAttributes().get(ROOM_ATTRIBUTE);
         UUID playerId = (UUID) session.getAttributes().get(PLAYER_ATTRIBUTE);
@@ -892,12 +904,14 @@ public class GameRoomWebSocketHandler extends TextWebSocketHandler {
 
     private void send(WebSocketSession session, Map<String, Object> payload) {
         if (session == null || !session.isOpen()) return;
+        WebSocketSession safeSession = sendSessions.computeIfAbsent(session.getId(), ignored ->
+                new ConcurrentWebSocketSessionDecorator(
+                        session, SEND_TIME_LIMIT_MILLIS, SEND_BUFFER_SIZE_LIMIT_BYTES));
         try {
-            synchronized (session) {
-                session.sendMessage(new TextMessage(objectMapper.writeValueAsString(payload)));
-            }
-        } catch (IOException ignored) {
-            try { session.close(CloseStatus.SERVER_ERROR); }
+            safeSession.sendMessage(new TextMessage(objectMapper.writeValueAsString(payload)));
+        } catch (IOException | IllegalStateException sendFailure) {
+            sendSessions.remove(session.getId(), safeSession);
+            try { safeSession.close(CloseStatus.SERVER_ERROR); }
             catch (IOException ignoredClose) {}
         }
     }

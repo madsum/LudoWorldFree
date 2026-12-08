@@ -57,6 +57,7 @@ mobile/android/build/
 ludo_keystore.jks
 *.sh
 !/mobile/build-release-eu.sh
+!/backend/deploy-europe-west1.sh
 .vscode/
 mobile/web/downloads/*.apk
 mobile/web/downloads/LudoWorldFree.apk

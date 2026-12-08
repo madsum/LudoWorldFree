@@ -243,21 +243,20 @@ class WebSocketService {
 
   bool requestDiceTimerStop(String requesterName) {
     if (!isConnected) return false;
-    _send({
+    return _send({
       'type': 'dice_timer_stop_request',
       'requesterName': requesterName,
     });
-    return true;
   }
 
-  void respondToDiceTimerStop({
+  bool respondToDiceTimerStop({
     required String requestId,
     required String requesterPlayerId,
     required int expiresAt,
     required bool accept,
   }) {
-    if (!isConnected || requestId.isEmpty || requesterPlayerId.isEmpty) return;
-    _send({
+    if (requestId.isEmpty || requesterPlayerId.isEmpty) return false;
+    return _send({
       'type': 'dice_timer_stop_response',
       'requestId': requestId,
       'requesterPlayerId': requesterPlayerId,
@@ -356,12 +355,14 @@ class WebSocketService {
     }
   }
 
-  void _send(Map<String, dynamic> payload) {
-    if (!isConnected) return;
+  bool _send(Map<String, dynamic> payload) {
+    if (!isConnected) return false;
     try {
       _channel!.sink.add(jsonEncode(payload));
+      return true;
     } catch (error) {
       debugPrint('[WebSocket] Could not send game update: $error');
+      return false;
     }
   }
 

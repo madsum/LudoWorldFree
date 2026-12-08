@@ -34,6 +34,8 @@ gcloud services enable \
   cloudbuild.googleapis.com \
   artifactregistry.googleapis.com \
   secretmanager.googleapis.com \
+  monitoring.googleapis.com \
+  bigquery.googleapis.com \
   sqladmin.googleapis.com
 
 gcloud artifacts repositories describe "$ARTIFACT_REPOSITORY" \
@@ -53,7 +55,9 @@ done
 
 # Cloud Run throttles background CPU. Lazy connector refresh avoids scheduled
 # metadata refreshes being paused while the instance is idle.
-JDBC_URL="jdbc:postgresql:///${DATABASE_NAME}?cloudSqlInstance=${SQL_INSTANCE}&socketFactory=com.google.cloud.sql.postgres.SocketFactory&cloudSqlRefreshStrategy=lazy"
+# The Cloud SQL connector encrypts the connection itself. Disable pgjdbc's
+# separate SSL negotiation to avoid a second TLS handshake over its socket.
+JDBC_URL="jdbc:postgresql:///${DATABASE_NAME}?cloudSqlInstance=${SQL_INSTANCE}&socketFactory=com.google.cloud.sql.postgres.SocketFactory&cloudSqlRefreshStrategy=lazy&sslmode=disable"
 
 secret_value() {
   gcloud secrets versions access latest --secret="$1" --project="$PROJECT_ID" 2>/dev/null || true
@@ -108,7 +112,11 @@ gcloud builds submit . \
   --project="$PROJECT_ID" \
   --region="$REGION"
 
-ENV_VARS="^|^SPRING_PROFILES_ACTIVE=prod|SPRING_DATASOURCE_URL=${JDBC_URL}|APP_CORS_ALLOWED_ORIGINS=*|DB_POOL_MAX_SIZE=5|DB_POOL_MIN_IDLE=1|ADMIN_USERNAME=${ADMIN_USERNAME}|SPRING_JPA_SHOW_SQL=false"
+ENV_VARS="^|^SPRING_PROFILES_ACTIVE=prod|SPRING_DATASOURCE_URL=${JDBC_URL}|APP_CORS_ALLOWED_ORIGINS=*|DB_POOL_MAX_SIZE=5|DB_POOL_MIN_IDLE=1|ADMIN_USERNAME=${ADMIN_USERNAME}|SPRING_JPA_SHOW_SQL=false|CLOUD_PROJECT_ID=${PROJECT_ID}|CLOUD_REGION=${REGION}|CLOUD_RUN_SERVICE=${BACKEND_SERVICE}|CLOUD_RUN_MAX_INSTANCES=${MAX_INSTANCES:-5}|CLOUD_RUN_CONCURRENCY=500|CLOUD_RUN_CPU=1|CLOUD_RUN_MEMORY=1Gi|CLOUD_SQL_INSTANCE_ID=${SQL_INSTANCE}"
+if [[ -n "${CLOUD_BILLING_EXPORT_TABLE:-}" ]]; then
+  ENV_VARS+="|CLOUD_BILLING_EXPORT_TABLE=${CLOUD_BILLING_EXPORT_TABLE}"
+  ENV_VARS+="|CLOUD_BILLING_QUERY_PROJECT_ID=${CLOUD_BILLING_QUERY_PROJECT_ID:-$PROJECT_ID}"
+fi
 SECRET_BINDINGS="SPRING_DATASOURCE_USERNAME=${DATABASE_USER_SECRET}:latest,SPRING_DATASOURCE_PASSWORD=${DATABASE_PASSWORD_SECRET}:latest,ADMIN_PASSWORD=${ADMIN_PASSWORD_SECRET}:latest,ADMIN_JWT_SECRET=${ADMIN_JWT_SECRET_NAME}:latest,GAME_CLIENT_KEY=${GAME_CLIENT_KEY_SECRET}:latest"
 if [[ -n "$VOICE_TURN_URLS" ]]; then
   ENV_VARS+="|VOICE_TURN_URLS=${VOICE_TURN_URLS}"

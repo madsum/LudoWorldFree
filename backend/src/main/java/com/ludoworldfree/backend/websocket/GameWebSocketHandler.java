@@ -57,7 +57,17 @@ public class GameWebSocketHandler extends TextWebSocketHandler {
         ObjectNode connected = objectMapper.createObjectNode()
                 .put("type", "connected")
                 .put("sessionId", session.getId());
-        send(session.getId(), connected);
+        try {
+            send(session.getId(), connected);
+        } catch (IOException disconnectedDuringHandshake) {
+            sessions.remove(session.getId());
+            try {
+                if (session.isOpen()) session.close(CloseStatus.SESSION_NOT_RELIABLE);
+            } catch (IOException ignored) {
+                // The peer already closed the socket; no application state was registered yet.
+            }
+            log.debug("WebSocket peer closed during initial handshake message: {}", session.getId());
+        }
     }
 
     public int connectedPlayerCount() {

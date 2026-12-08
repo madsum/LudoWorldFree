@@ -14,10 +14,36 @@ import java.util.Optional;
 import java.util.UUID;
 
 public interface OnlineMatchRoomRepository extends JpaRepository<OnlineMatchRoom, String> {
+    interface QueueLaneSnapshot {
+        UUID getPlayerAId();
+        UUID getPlayerBId();
+        UUID getPlayerCId();
+        UUID getPlayerDId();
+        String getPlayerASessionId();
+        String getPlayerBSessionId();
+        String getPlayerCSessionId();
+        String getPlayerDSessionId();
+        int getPlayerCount();
+        long getEntryFee();
+        String getGameMode();
+    }
+
     List<OnlineMatchRoom> findAllByRoomIdIn(Collection<String> roomIds);
     @Query("select r from OnlineMatchRoom r where (r.playerAId = :playerId or r.playerBId = :playerId or r.playerCId = :playerId or r.playerDId = :playerId) and r.status in :statuses order by r.createdAt desc")
     List<OnlineMatchRoom> findActiveForPlayer(@Param("playerId") UUID playerId,
                                              @Param("statuses") List<OnlineMatchRoom.Status> statuses);
+
+    @Query("select r.playerAId as playerAId, r.playerBId as playerBId, "
+            + "r.playerCId as playerCId, r.playerDId as playerDId, "
+            + "r.playerASessionId as playerASessionId, r.playerBSessionId as playerBSessionId, "
+            + "r.playerCSessionId as playerCSessionId, r.playerDSessionId as playerDSessionId, "
+            + "r.playerCount as playerCount, r.entryFee as entryFee, r.gameMode as gameMode "
+            + "from OnlineMatchRoom r where (r.playerAId = :playerId or r.playerBId = :playerId "
+            + "or r.playerCId = :playerId or r.playerDId = :playerId) and r.status in :statuses "
+            + "order by r.createdAt desc")
+    List<QueueLaneSnapshot> findActiveQueueLanesForPlayer(
+            @Param("playerId") UUID playerId,
+            @Param("statuses") List<OnlineMatchRoom.Status> statuses);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select r from OnlineMatchRoom r where (r.playerAId = :playerId or r.playerBId = :playerId or r.playerCId = :playerId or r.playerDId = :playerId) and r.status in :statuses order by r.createdAt desc")
