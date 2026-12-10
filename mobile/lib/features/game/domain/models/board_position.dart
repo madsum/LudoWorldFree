@@ -77,31 +77,31 @@ class BoardPosition {
     switch (color) {
       case LudoColor.red:
         return const [
-          BoardPosition(1, 1),
-          BoardPosition(4, 1),
-          BoardPosition(1, 4),
-          BoardPosition(4, 4)
+          BoardPosition(2, 2),
+          BoardPosition(3, 2),
+          BoardPosition(2, 3),
+          BoardPosition(3, 3)
         ];
       case LudoColor.green:
         return const [
-          BoardPosition(10, 1),
-          BoardPosition(13, 1),
-          BoardPosition(10, 4),
-          BoardPosition(13, 4)
+          BoardPosition(11, 2),
+          BoardPosition(12, 2),
+          BoardPosition(11, 3),
+          BoardPosition(12, 3)
         ];
       case LudoColor.yellow:
         return const [
-          BoardPosition(10, 10),
-          BoardPosition(13, 10),
-          BoardPosition(10, 13),
-          BoardPosition(13, 13)
+          BoardPosition(11, 11),
+          BoardPosition(12, 11),
+          BoardPosition(11, 12),
+          BoardPosition(12, 12)
         ];
       case LudoColor.blue:
         return const [
-          BoardPosition(1, 10),
-          BoardPosition(4, 10),
-          BoardPosition(1, 13),
-          BoardPosition(4, 13)
+          BoardPosition(2, 11),
+          BoardPosition(3, 11),
+          BoardPosition(2, 12),
+          BoardPosition(3, 12)
         ];
     }
   }
