@@ -160,9 +160,7 @@ class _IncomingBuddyGameDialogState
       (color) => color.name == widget.invitation['requesterColor']?.toString(),
       orElse: () => LudoColor.red,
     );
-    final availableColors = LudoColor.values
-        .where((color) => color != inviterColor)
-        .toList(growable: false);
+    final availableColors = LudoColor.values;
     final selectedColor = _selectedColor ?? _defaultTargetColor(inviterColor);
     final inGame = widget.invitation['inGame'] == true;
     return AlertDialog(

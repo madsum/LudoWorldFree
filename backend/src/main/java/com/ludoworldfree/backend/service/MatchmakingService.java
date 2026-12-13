@@ -397,9 +397,9 @@ public class MatchmakingService {
                     "Choose a valid player color.");
         }
         String selectedTargetColor = targetColor == null ? "" : targetColor.toLowerCase();
-        if (!colors.contains(selectedTargetColor) || selectedTargetColor.equals(color)) {
+        if (!colors.contains(selectedTargetColor)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                    "Choose a valid player color different from your buddy's color.");
+                    "Choose a valid player color.");
         }
         List<OnlineMatchRoom> existingRooms = new ArrayList<>();
         existingRooms.addAll(roomRepository.findActiveForPlayerForUpdate(
@@ -479,14 +479,12 @@ public class MatchmakingService {
                     "The friend room settings are invalid.");
         }
         Set<UUID> playerIds = new HashSet<>();
-        Set<String> colors = new HashSet<>();
         List<MatchmakingTicket> tickets = new ArrayList<>();
         for (FriendPlayRoomSeatDto seat : seats) {
             String color = seat.selectedColor() == null
                     ? "" : seat.selectedColor().toLowerCase();
             if (seat.playerId() == null || !playerIds.add(seat.playerId())
                     || !List.of("red", "green", "yellow", "blue").contains(color)
-                    || !colors.add(color)
                     || seat.sessionId() == null || seat.sessionId().isBlank()) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT,
                         "Player seats or colors in this room are invalid.");
@@ -1342,8 +1340,11 @@ public class MatchmakingService {
             try {
                 UUID id = UUID.fromString(player.path("id").asText());
                 String color = player.path("color").asText();
+                boolean hasSelectedColor = player.hasNonNull("selectedColor");
+                String selectedColor = player.path("selectedColor").asText(color);
                 if (!room.contains(id) || !room.getPlayers().stream()
-                        .anyMatch(p -> p.id().equals(id) && p.color().equals(color))) return false;
+                        .anyMatch(p -> p.id().equals(id) && p.color().equals(color)
+                                && (!hasSelectedColor || p.selectedColor().equals(selectedColor)))) return false;
                 playerIds.add(id);
                 playerColors.add(color);
             } catch (RuntimeException e) {
@@ -1687,7 +1688,7 @@ public class MatchmakingService {
             PlayerWallet wallet = walletRepository.findByPlayerId(player.id()).orElse(null);
             return new MatchmakingResponseDto.MatchPlayerDto(
                     player.id(), player.name(), player.avatarUrl(), player.country(),
-                    player.countryFlag(), player.color(),
+                    player.countryFlag(), player.color(), player.selectedColor(),
                     wallet == null ? 0 : wallet.getBalance(),
                     wallet == null ? 0 : wallet.getDiamonds());
         }).toList());

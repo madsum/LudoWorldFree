@@ -14,7 +14,7 @@ enum LudoColor {
       case LudoColor.green:
         return AppColors.green;
       case LudoColor.yellow:
-        return AppColors.gold;
+        return const Color(0xFFFF8F00);
       case LudoColor.blue:
         return AppColors.royalBlue;
     }
@@ -27,7 +27,7 @@ enum LudoColor {
       case LudoColor.green:
         return const Color(0xBFB9F6CA);
       case LudoColor.yellow:
-        return const Color(0xFFFFE57F);
+        return const Color(0xFFFFB74D);
       case LudoColor.blue:
         return const Color(0xFF80D8FF);
     }

@@ -134,26 +134,11 @@ class _FriendRoomFlowDialogState extends ConsumerState<FriendRoomFlowDialog> {
               options: Options(headers: {'X-Player-ID': user.id}),
             );
         final room = Map<String, dynamic>.from(response.data as Map);
-        final seats = (room['seats'] as List?) ?? const [];
-        final occupied = seats
-            .whereType<Map>()
-            .map((seat) => seat['selectedColor']?.toString())
-            .whereType<String>()
-            .toSet();
-        final available =
-            _colors.where((color) => !occupied.contains(color.name));
-        if (available.isEmpty) {
-          _notice('This room has no available colors.');
-          return;
-        }
         setState(() {
           _room = room;
           _playerCount = (room['playerCount'] as num).toInt();
           _entryFee = (room['entryFee'] as num).toInt();
           _gameMode = GameMode.fromWireValue(room['gameMode']);
-          if (occupied.contains(_selectedColor.name)) {
-            _selectedColor = available.first;
-          }
           _step = 1;
         });
       } catch (error) {
@@ -326,14 +311,28 @@ class _FriendRoomFlowDialogState extends ConsumerState<FriendRoomFlowDialog> {
     if (value is! List || value.length != expectedCount) return null;
     final user = ref.read(authControllerProvider).user;
     final players = <PlayerModel>[];
+    final usedTrackColors = <LudoColor>{};
     for (final row in value) {
       if (row is! Map) return null;
-      final colorName =
+      final trackColorName =
           (row['color'] ?? row['selectedColor'])?.toString().toLowerCase();
-      final color = _colors.where((item) => item.name == colorName).firstOrNull;
+      final selectedColorName =
+          (row['selectedColor'] ?? trackColorName)?.toString().toLowerCase();
+      final rawTrackColor =
+          _colors.where((item) => item.name == trackColorName).firstOrNull;
+      final selectedColor =
+          _colors.where((item) => item.name == selectedColorName).firstOrNull;
       final id = (row['id'] ?? row['playerId'])?.toString();
       final name = (row['name'] ?? row['displayName'])?.toString();
-      if (color == null || id == null || name == null) return null;
+      if (rawTrackColor == null ||
+          selectedColor == null ||
+          id == null ||
+          name == null) return null;
+      final trackColor = usedTrackColors.contains(rawTrackColor)
+          ? _colors
+              .firstWhere((candidate) => !usedTrackColors.contains(candidate))
+          : rawTrackColor;
+      usedTrackColors.add(trackColor);
       players.add(PlayerModel.initial(
         id: id,
         name: name,
@@ -342,7 +341,8 @@ class _FriendRoomFlowDialogState extends ConsumerState<FriendRoomFlowDialog> {
         countryFlag: row['countryFlag']?.toString() ?? '🌐',
         coins: (row['coins'] as num?)?.toInt() ?? 0,
         diamonds: (row['diamonds'] as num?)?.toInt() ?? 0,
-        color: color,
+        color: trackColor,
+        selectedColor: selectedColor,
         isBot: false,
       ));
     }
@@ -361,6 +361,9 @@ class _FriendRoomFlowDialogState extends ConsumerState<FriendRoomFlowDialog> {
     if (value is! List || value.length != expectedCount) return null;
     final user = ref.read(authControllerProvider).user;
     final players = <PlayerModel>[];
+    final trackColors = value.length == 2
+        ? const [LudoColor.red, LudoColor.yellow]
+        : LudoColor.values;
     for (var index = 0; index < value.length; index++) {
       final row = value[index];
       if (row is! Map) return null;
@@ -369,6 +372,7 @@ class _FriendRoomFlowDialogState extends ConsumerState<FriendRoomFlowDialog> {
       final id = row['playerId']?.toString();
       final name = row['displayName']?.toString();
       if (color == null || id == null || name == null) return null;
+      final trackColor = trackColors[index];
       players.add(PlayerModel.initial(
         id: id,
         name: name,
@@ -378,7 +382,8 @@ class _FriendRoomFlowDialogState extends ConsumerState<FriendRoomFlowDialog> {
         coins: user != null && _samePlayerId(id, user.id) ? user.coins : 0,
         diamonds:
             user != null && _samePlayerId(id, user.id) ? user.diamonds : 0,
-        color: color,
+        color: trackColor,
+        selectedColor: color,
         isBot: false,
       ));
     }
@@ -667,23 +672,14 @@ class _FriendRoomFlowDialogState extends ConsumerState<FriendRoomFlowDialog> {
                         runSpacing: 9,
                         children: _colors.map((color) {
                           final selected = _selectedColor == color;
-                          final taken = _isJoinFlow &&
-                              ((_room?['seats'] as List?) ?? const [])
-                                  .whereType<Map>()
-                                  .any((seat) =>
-                                      seat['selectedColor'] == color.name);
                           return InkWell(
-                            onTap: taken
-                                ? null
-                                : () => setState(() => _selectedColor = color),
+                            onTap: () => setState(() => _selectedColor = color),
                             borderRadius: BorderRadius.circular(30),
                             child: Container(
                               width: 50,
                               height: 50,
                               decoration: BoxDecoration(
-                                color: taken
-                                    ? color.color.withValues(alpha: 0.28)
-                                    : color.color,
+                                color: color.color,
                                 shape: BoxShape.circle,
                                 border: Border.all(
                                     color: selected
@@ -696,13 +692,10 @@ class _FriendRoomFlowDialogState extends ConsumerState<FriendRoomFlowDialog> {
                                       ]
                                     : null,
                               ),
-                              child: taken
-                                  ? const Icon(Icons.block,
-                                      color: Colors.white70, size: 22)
-                                  : selected
-                                      ? const Icon(Icons.check,
-                                          color: Colors.white, size: 28)
-                                      : null,
+                              child: selected
+                                  ? const Icon(Icons.check,
+                                      color: Colors.white, size: 28)
+                                  : null,
                             ),
                           );
                         }).toList()),

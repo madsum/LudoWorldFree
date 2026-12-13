@@ -40,7 +40,13 @@ class BuddyGameMatch {
       final name = raw['name']?.toString();
       final colorName = raw['color']?.toString();
       final colors = LudoColor.values.where((color) => color.name == colorName);
-      if (id == null || name == null || colors.isEmpty) return null;
+      final selectedColorName =
+          raw['selectedColor']?.toString() ?? colorName;
+      final selectedColors = LudoColor.values
+          .where((color) => color.name == selectedColorName);
+      if (id == null || name == null || colors.isEmpty || selectedColors.isEmpty) {
+        return null;
+      }
       players.add(PlayerModel.initial(
         id: id,
         name: name,
@@ -50,6 +56,7 @@ class BuddyGameMatch {
         coins: (raw['coins'] as num?)?.toInt() ?? 0,
         diamonds: (raw['diamonds'] as num?)?.toInt() ?? 0,
         color: colors.first,
+        selectedColor: selectedColors.first,
         isBot: false,
       ));
     }
@@ -63,7 +70,7 @@ class BuddyGameMatch {
       roomId: roomId,
       sessionId: sessionId,
       localPlayerId: localPlayerId,
-      localColor: localPlayer.first.color,
+      localColor: localPlayer.first.selectedColor,
       gameMode: GameMode.fromWireValue(value['gameMode']),
     );
   }

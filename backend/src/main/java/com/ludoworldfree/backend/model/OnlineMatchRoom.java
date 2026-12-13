@@ -76,6 +76,15 @@ public class OnlineMatchRoom {
     @Column(name = "player_d_color", length = 8)
     private String playerDColor;
 
+    @Column(name = "player_a_selected_color", nullable = false, length = 8)
+    private String playerASelectedColor = "red";
+    @Column(name = "player_b_selected_color", nullable = false, length = 8)
+    private String playerBSelectedColor = "yellow";
+    @Column(name = "player_c_selected_color", length = 8)
+    private String playerCSelectedColor;
+    @Column(name = "player_d_selected_color", length = 8)
+    private String playerDSelectedColor;
+
     @Column(name = "player_a_color", nullable = false, length = 8)
     private String playerAColor = "red";
     @Column(name = "player_b_color", nullable = false, length = 8)
@@ -175,15 +184,11 @@ public class OnlineMatchRoom {
         if (tickets.stream().anyMatch(ticket -> !gameMode.equals(ticket.getGameMode()))) {
             throw new IllegalArgumentException("Online room players must choose the same game mode.");
         }
-        List<String> availableColors = new ArrayList<>(List.of("red", "green", "yellow", "blue"));
-        List<String> assignedColors = new ArrayList<>();
-        for (MatchmakingTicket ticket : tickets) {
-            String color = ticket.getSelectedColor();
-            if (!availableColors.remove(color)) {
-                color = availableColors.removeFirst();
-            }
-            assignedColors.add(color);
-        }
+        // These are unique logical lanes, ordered clockwise from the first
+        // seat. The actual user selections are persisted separately below.
+        List<String> assignedColors = tickets.size() == 2
+                ? List.of("red", "yellow")
+                : List.of("red", "green", "yellow", "blue");
         MatchmakingTicket playerA = tickets.get(0);
         MatchmakingTicket playerB = tickets.get(1);
         this.roomId = roomId;
@@ -193,12 +198,14 @@ public class OnlineMatchRoom {
         this.playerAAvatar = playerA.getAvatarUrl();
         this.playerACountry = playerA.getCountry();
         this.playerAFlag = playerA.getCountryFlag();
+        playerASelectedColor = playerA.getSelectedColor();
         this.playerBId = playerB.getPlayerId();
         this.playerBSessionId = playerB.getSessionId();
         this.playerBName = playerB.getDisplayName();
         this.playerBAvatar = playerB.getAvatarUrl();
         this.playerBCountry = playerB.getCountry();
         this.playerBFlag = playerB.getCountryFlag();
+        playerBSelectedColor = playerB.getSelectedColor();
         playerAColor = assignedColors.get(0);
         playerBColor = assignedColors.get(1);
         if (tickets.size() == 4) {
@@ -207,10 +214,12 @@ public class OnlineMatchRoom {
             playerCId = playerC.getPlayerId(); playerCName = playerC.getDisplayName();
             playerCAvatar = playerC.getAvatarUrl(); playerCCountry = playerC.getCountry();
             playerCFlag = playerC.getCountryFlag(); playerCColor = assignedColors.get(2);
+            playerCSelectedColor = playerC.getSelectedColor();
             playerCSessionId = playerC.getSessionId();
             playerDId = playerD.getPlayerId(); playerDName = playerD.getDisplayName();
             playerDAvatar = playerD.getAvatarUrl(); playerDCountry = playerD.getCountry();
             playerDFlag = playerD.getCountryFlag(); playerDColor = assignedColors.get(3);
+            playerDSelectedColor = playerD.getSelectedColor();
             playerDSessionId = playerD.getSessionId();
         }
         this.entryFee = entryFee;
@@ -242,13 +251,14 @@ public class OnlineMatchRoom {
     }
     public List<MatchPlayer> getPlayers() {
         List<MatchPlayer> players = new ArrayList<>();
-        players.add(new MatchPlayer(playerAId, playerAName, playerAAvatar, playerACountry, playerAFlag, playerAColor));
-        players.add(new MatchPlayer(playerBId, playerBName, playerBAvatar, playerBCountry, playerBFlag, playerBColor));
-        if (playerCId != null) players.add(new MatchPlayer(playerCId, playerCName, playerCAvatar, playerCCountry, playerCFlag, playerCColor));
-        if (playerDId != null) players.add(new MatchPlayer(playerDId, playerDName, playerDAvatar, playerDCountry, playerDFlag, playerDColor));
+        players.add(new MatchPlayer(playerAId, playerAName, playerAAvatar, playerACountry, playerAFlag, playerAColor, playerASelectedColor));
+        players.add(new MatchPlayer(playerBId, playerBName, playerBAvatar, playerBCountry, playerBFlag, playerBColor, playerBSelectedColor));
+        if (playerCId != null) players.add(new MatchPlayer(playerCId, playerCName, playerCAvatar, playerCCountry, playerCFlag, playerCColor, playerCSelectedColor));
+        if (playerDId != null) players.add(new MatchPlayer(playerDId, playerDName, playerDAvatar, playerDCountry, playerDFlag, playerDColor, playerDSelectedColor));
         return players;
     }
-    public record MatchPlayer(UUID id, String name, String avatarUrl, String country, String countryFlag, String color) {}
+    public record MatchPlayer(UUID id, String name, String avatarUrl, String country,
+                              String countryFlag, String color, String selectedColor) {}
     public UUID playerForColor(String color) { return getPlayers().stream().filter(p -> p.color().equals(color)).map(MatchPlayer::id).findFirst().orElse(null); }
     public long getEntryFee() { return entryFee; }
     public Status getStatus() { return status; }

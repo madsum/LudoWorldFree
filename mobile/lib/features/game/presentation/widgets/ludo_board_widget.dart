@@ -260,6 +260,11 @@ class _LudoBoardWidgetState extends State<LudoBoardWidget>
     if (_flameCaptureEvent == null || _flameController == null) return [];
 
     final pos = BoardPosition.mainTrack[_flameCaptureEvent!.globalTrackIndex];
+    final captureColor = widget.gameState.players
+            .where((player) => player.color == _flameCaptureEvent!.color)
+            .firstOrNull
+            ?.displayColor ??
+        _flameCaptureEvent!.color;
 
     return [
       Positioned(
@@ -271,7 +276,7 @@ class _LudoBoardWidgetState extends State<LudoBoardWidget>
           animation: _flameController!,
           builder: (context, child) {
             return _CaptureFlamePainterWidget(
-              color: _flameCaptureEvent!.color.color,
+              color: captureColor.color,
               progress: _flameController!.value,
             );
           },
@@ -540,7 +545,7 @@ class _LudoBoardWidgetState extends State<LudoBoardWidget>
               width: size,
               height: size,
               child: _PawnTileWidget(
-                color: pawn.color,
+                color: player.displayColor,
                 isMovable: false,
                 isPaired: pawn.isPaired,
                 isPairSelected: false,
@@ -591,7 +596,7 @@ class _LudoBoardWidgetState extends State<LudoBoardWidget>
                   width: size,
                   height: size,
                   child: _PawnTileWidget(
-                    color: pawn.color,
+                    color: player.displayColor,
                     isMovable: false,
                     isPaired: pawn.isPaired,
                     isPairSelected: pawn.isPairSelected,
@@ -620,6 +625,7 @@ class _LudoBoardWidgetState extends State<LudoBoardWidget>
             'pawn': pawn,
             'pos': pos,
             'isMovable': isMovable,
+            'displayColor': player.displayColor,
           });
         }
       }
@@ -638,6 +644,7 @@ class _LudoBoardWidgetState extends State<LudoBoardWidget>
         final PawnModel pawn = item['pawn'];
         final BoardPosition pos = item['pos'];
         final bool isMovable = item['isMovable'];
+        final LudoColor displayColor = item['displayColor'];
 
         // Divide occupied tiles into separate hit regions. Two pawns sit side
         // by side; larger stacks use a 2x2 layout so each pawn can be tapped.
@@ -699,7 +706,7 @@ class _LudoBoardWidgetState extends State<LudoBoardWidget>
                   minHeight: size,
                   maxHeight: size,
                   child: _PawnTileWidget(
-                    color: pawn.color,
+                    color: displayColor,
                     isMovable: isMovable,
                     isPaired: pawn.isPaired,
                     isPairSelected: pawn.isPairSelected,
@@ -1021,14 +1028,19 @@ class _LudoBoardPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final tileSize = size.width / 15.0;
-
-    final redGradient = _createGradient(AppColors.red, const Color(0xFFD32F2F));
-    final greenGradient =
-        _createGradient(AppColors.green, const Color(0xFF2E7D32));
-    final yellowGradient =
-        _createGradient(AppColors.gold, const Color(0xFFF57F17));
-    final blueGradient =
-        _createGradient(AppColors.royalBlue, const Color(0xFF1565C0));
+    final displayColors = {
+      for (final player in gameState.players) player.color: player.displayColor,
+    };
+    LudoColor displayColor(LudoColor trackColor) =>
+        displayColors[trackColor] ?? trackColor;
+    Paint gradientFor(LudoColor trackColor) {
+      final color = displayColor(trackColor).color;
+      return _createGradient(color, Color.lerp(color, Colors.black, 0.18)!);
+    }
+    final redGradient = gradientFor(LudoColor.red);
+    final greenGradient = gradientFor(LudoColor.green);
+    final yellowGradient = gradientFor(LudoColor.yellow);
+    final blueGradient = gradientFor(LudoColor.blue);
 
     final whitePaint = Paint()..color = const Color(0xFFFAFAFA);
     final gridLinePaint = Paint()
@@ -1037,13 +1049,14 @@ class _LudoBoardPainter extends CustomPainter {
       ..strokeWidth = 1.0;
 
     // 1. Draw 4 Corner Home Yards (6x6 cells with 3D Pawn Seats)
-    _drawYard(canvas, 0, 0, tileSize * 6, LudoColor.red, redGradient, tileSize);
+    _drawYard(canvas, 0, 0, tileSize * 6, LudoColor.red, redGradient,
+        displayColor(LudoColor.red), tileSize);
     _drawYard(canvas, tileSize * 9, 0, tileSize * 6, LudoColor.green,
-        greenGradient, tileSize);
+        greenGradient, displayColor(LudoColor.green), tileSize);
     _drawYard(canvas, tileSize * 9, tileSize * 9, tileSize * 6,
-        LudoColor.yellow, yellowGradient, tileSize);
+        LudoColor.yellow, yellowGradient, displayColor(LudoColor.yellow), tileSize);
     _drawYard(canvas, 0, tileSize * 9, tileSize * 6, LudoColor.blue,
-        blueGradient, tileSize);
+        blueGradient, displayColor(LudoColor.blue), tileSize);
 
     // 2. Draw 52 Main Track Tiles
     for (int i = 0; i < BoardPosition.mainTrack.length; i++) {
@@ -1088,7 +1101,7 @@ class _LudoBoardPainter extends CustomPainter {
         blueGradient, gridLinePaint, tileSize);
 
     // 4. Draw Center 4-Triangle Victory Home (3x3 Center Area)
-    _drawCenterHome(canvas, tileSize);
+    _drawCenterHome(canvas, tileSize, displayColor);
   }
 
   Paint _createGradient(Color c1, Color c2) {
@@ -1107,6 +1120,7 @@ class _LudoBoardPainter extends CustomPainter {
     double size,
     LudoColor color,
     Paint yardPaint,
+    LudoColor displayColor,
     double tileSize,
   ) {
     final yardRect = RRect.fromRectAndRadius(
@@ -1165,11 +1179,11 @@ class _LudoBoardPainter extends CustomPainter {
       );
 
       final seatBgPaint = Paint()
-        ..color = color.lightColor.withValues(alpha: 0.35);
+      ..color = displayColor.lightColor.withValues(alpha: 0.35);
       canvas.drawCircle(seatCenter, tileSize * 0.38, seatBgPaint);
 
       final seatBorderPaint = Paint()
-        ..color = color.color
+      ..color = displayColor.color
         ..style = PaintingStyle.stroke
         ..strokeWidth = 2.0;
       canvas.drawCircle(seatCenter, tileSize * 0.38, seatBorderPaint);
@@ -1256,17 +1270,21 @@ class _LudoBoardPainter extends CustomPainter {
     canvas.drawPath(path, starPaint);
   }
 
-  void _drawCenterHome(Canvas canvas, double tileSize) {
+  void _drawCenterHome(
+    Canvas canvas,
+    double tileSize,
+    LudoColor Function(LudoColor) displayColor,
+  ) {
     final centerLeft = tileSize * 6;
     final centerTop = tileSize * 6;
     final centerSize = tileSize * 3;
     final centerOffset =
         Offset(centerLeft + centerSize / 2, centerTop + centerSize / 2);
 
-    final pRed = Paint()..color = AppColors.red;
-    final pGreen = Paint()..color = AppColors.green;
-    final pYellow = Paint()..color = AppColors.gold;
-    final pBlue = Paint()..color = AppColors.royalBlue;
+    final pRed = Paint()..color = displayColor(LudoColor.red).color;
+    final pGreen = Paint()..color = displayColor(LudoColor.green).color;
+    final pYellow = Paint()..color = displayColor(LudoColor.yellow).color;
+    final pBlue = Paint()..color = displayColor(LudoColor.blue).color;
 
     // Left Triangle (Red)
     final pathRed = Path()

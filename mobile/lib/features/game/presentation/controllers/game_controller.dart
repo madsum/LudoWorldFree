@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../domain/dice_randomizer.dart';
 import '../../domain/game_engine.dart';
+import '../../domain/player_display_colors.dart';
 import '../../domain/models/game_state.dart';
 import '../../domain/models/game_mode.dart';
 import '../../domain/models/ludo_color.dart';
@@ -95,6 +96,12 @@ class GameNotifier extends StateNotifier<GameState> {
       return;
     }
     if (revision != null) _lastOnlineStateRevision = revision;
+    remote = remote.copyWith(
+      players: assignLocalDisplayColors(
+        remote.players,
+        localPlayerId: _onlineLocalPlayerId,
+      ),
+    );
     // Keep a pawn that has reached the finish visible if an online state
     // update carries the completed move event before its pawn snapshot catches
     // up. Canonical player colors are shared by all clients.
@@ -194,6 +201,8 @@ class GameNotifier extends StateNotifier<GameState> {
             coins: player.coins,
             diamonds: player.diamonds,
             color: player.color,
+            selectedColor: player.selectedColor,
+            displayColor: player.displayColor,
             isBot: player.isBot,
           ),
         )
@@ -208,6 +217,10 @@ class GameNotifier extends StateNotifier<GameState> {
         );
       }
     }
+    final locallyDisplayedPlayers = assignLocalDisplayColors(
+      freshPlayers,
+      localPlayerId: _onlineLocalPlayerId,
+    );
     final humanTurnIndex = freshPlayers.indexWhere((player) => !player.isBot);
     var startingTurnIndex = humanTurnIndex < 0 ? 0 : humanTurnIndex;
     if (isOnlineMode && freshPlayers.length >= 2) {
@@ -224,7 +237,7 @@ class GameNotifier extends StateNotifier<GameState> {
       }
     }
     state = GameState(
-      players: freshPlayers,
+      players: locallyDisplayedPlayers,
       gameMode: selectedGameMode,
       localPlayerId: _onlineLocalPlayerId,
       currentTurnIndex: startingTurnIndex,

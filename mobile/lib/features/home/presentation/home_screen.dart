@@ -70,6 +70,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   bool _isClaimingReward = false;
   bool _isClaimingDailyBonus = false;
   bool _dailyBonusDialogShowing = false;
+  bool _welcomeTutorialShowing = false;
   String? _dailyBonusPopupPlayerId;
   String? _buddyRequestPollPlayerId;
   String? _friendInboxPlayerId;
@@ -150,7 +151,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final userId = ref.read(authControllerProvider).user?.id;
-      if (userId != null) _queueDailyBonusCheck(userId);
+      if (userId != null) {
+        _queueDailyBonusCheck(userId);
+      }
       final roomCode = widget.initialFriendRoomCode;
       if (roomCode != null) unawaited(_showFriendRoomFlow(roomCode));
       final referralCode = widget.initialReferralCode;
@@ -232,6 +235,21 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
 
     _dailyBonusPopupPlayerId = user.id;
     _queueDailyBonusCheck(user.id);
+  }
+
+  Future<void> _openTutorialFromSettings(BuildContext homeContext) async {
+    _welcomeTutorialShowing = true;
+    try {
+      await homeContext.push('/tutorial?replay=true');
+    } finally {
+      _welcomeTutorialShowing = false;
+      if (mounted) {
+        _handleVoiceCallServiceChanged();
+        _showNextBuddyRequest();
+        _showNextIncomingFriendChat();
+        _showNextIncomingBuddyGameInvite();
+      }
+    }
   }
 
   void _startFeedbackReplyPolling(String playerId) {
@@ -352,6 +370,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   }
 
   void _handleVoiceCallServiceChanged() {
+    if (_welcomeTutorialShowing) return;
     final currentCall = _voiceCallService.call;
     if (currentCall != null &&
         !_voiceCallDialogShowing &&
@@ -461,6 +480,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
 
   Future<void> _showNextIncomingFriendChat() async {
     if (!mounted ||
+        _welcomeTutorialShowing ||
         _friendChatDialogShowing ||
         _buddyRequestDialogShowing ||
         _buddyGameInviteDialogShowing ||
@@ -543,6 +563,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
 
   Future<void> _showNextIncomingBuddyGameInvite() async {
     if (!mounted ||
+        _welcomeTutorialShowing ||
         _buddyGameInviteDialogShowing ||
         _buddyRequestDialogShowing ||
         _dailyBonusDialogShowing ||
@@ -669,6 +690,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
 
   Future<void> _showNextBuddyRequest() async {
     if (!mounted ||
+        _welcomeTutorialShowing ||
         _buddyRequestDialogShowing ||
         _buddyGameInviteDialogShowing ||
         _dailyBonusDialogShowing ||
@@ -1480,6 +1502,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   }
 
   void _showSettingsDialog(BuildContext context) {
+    final homeContext = context;
     final adsConsent = ref.read(adMobConsentServiceProvider);
     final originalMusicTrack =
         ref.read(gameAudioServiceProvider).gameMusicTrack;
@@ -1675,6 +1698,31 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                 ),
                 const SizedBox(height: 20),
                 const Divider(color: Colors.white12),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(
+                    Icons.explore_rounded,
+                    color: AppColors.gold,
+                  ),
+                  title: Text(
+                    'Explore Game Features',
+                    style: GoogleFonts.poppins(
+                      fontWeight: FontWeight.w600,
+                      color: Colors.white,
+                    ),
+                  ),
+                  subtitle: Text(
+                    'Replay the feature tour',
+                    style: GoogleFonts.poppins(
+                      color: Colors.white60,
+                      fontSize: 12,
+                    ),
+                  ),
+                  onTap: () {
+                    Navigator.of(context).pop();
+                    unawaited(_openTutorialFromSettings(homeContext));
+                  },
+                ),
                 ListTile(
                   contentPadding: EdgeInsets.zero,
                   leading:

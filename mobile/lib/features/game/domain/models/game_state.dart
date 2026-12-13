@@ -256,6 +256,7 @@ class GameState {
         'coins': player.coins,
         'diamonds': player.diamonds,
         'color': player.color.name,
+        'selectedColor': player.selectedColor.name,
         'isBot': player.isBot,
         'pawns': player.pawns
             .map((pawn) => {
@@ -307,6 +308,7 @@ class GameState {
       coins: (json['coins'] as num?)?.toInt() ?? 0,
       diamonds: (json['diamonds'] as num?)?.toInt() ?? 0,
       color: color,
+      selectedColor: _colorFromJson(json['selectedColor']) ?? color,
       isBot: json['isBot'] == true,
       pawns: pawns,
       rank: (json['rank'] as num?)?.toInt() ?? 0,

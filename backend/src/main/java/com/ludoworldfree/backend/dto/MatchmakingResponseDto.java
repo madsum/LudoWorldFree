@@ -22,6 +22,7 @@ public class MatchmakingResponseDto {
 
     public record MatchPlayerDto(UUID id, String name, String avatarUrl,
                                  String country, String countryFlag, String color,
+                                 String selectedColor,
                                  long coins, long diamonds) {}
 
     public MatchmakingResponseDto() {}

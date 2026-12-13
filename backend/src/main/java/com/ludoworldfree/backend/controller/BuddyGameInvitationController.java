@@ -166,10 +166,9 @@ public class BuddyGameInvitationController {
         String targetColor = text(body.get("selectedColor"));
         if (targetSessionId == null || targetSessionId.isBlank()
                 || targetSessionId.length() > 64
-                || !List.of("red", "green", "yellow", "blue").contains(targetColor)
-                || targetColor.equals(invitation.getRequesterColor())) {
+                || !List.of("red", "green", "yellow", "blue").contains(targetColor)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                    "Choose a valid color different from your buddy's color.");
+                    "Choose a valid player color.");
         }
         PlayerProfile requester = profileRepository.findByUserId(invitation.getRequesterId())
                 .orElseThrow(() -> new ResponseStatusException(

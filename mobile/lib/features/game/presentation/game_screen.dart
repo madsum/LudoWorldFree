@@ -16,6 +16,7 @@ import '../../../core/ads/ad_mob_consent_service.dart';
 import '../../../core/ads/interstitial_ad_service.dart';
 import '../../../core/network/websocket_service.dart';
 import '../../../core/network/api_client.dart';
+import '../../../core/storage/secure_storage_service.dart';
 import '../../auth/presentation/controllers/auth_controller.dart';
 import '../../../shared/widgets/banner_ad_widget.dart';
 import '../domain/models/game_state.dart';
@@ -92,7 +93,25 @@ class _GameScreenState extends ConsumerState<GameScreen>
   final Set<String> _existingBuddyOrRequestPlayerIds = <String>{};
   final Set<String> _buddyPlayerIds = <String>{};
   final Map<String, String> _outgoingBuddyRequests = <String, String>{};
+  final Set<String> _buddyRequestInteractionsInFlight = <String>{};
   final Map<String, GlobalKey> _playerCardKeys = <String, GlobalKey>{};
+  final GlobalKey _tutorialBackKey = GlobalKey(debugLabel: 'tutorial-back');
+  final GlobalKey _tutorialMuteMusicKey =
+      GlobalKey(debugLabel: 'tutorial-mute-music');
+  final GlobalKey _tutorialVolumeKey = GlobalKey(debugLabel: 'tutorial-volume');
+  final GlobalKey _tutorialTimerKey = GlobalKey(debugLabel: 'tutorial-timer');
+  final GlobalKey _tutorialPlayFastKey =
+      GlobalKey(debugLabel: 'tutorial-play-fast');
+  final GlobalKey _tutorialGameMusicKey =
+      GlobalKey(debugLabel: 'tutorial-game-music');
+  final GlobalKey _tutorialSoundEffectsKey =
+      GlobalKey(debugLabel: 'tutorial-sound-effects');
+  final GlobalKey _tutorialChatKey = GlobalKey(debugLabel: 'tutorial-chat');
+  final GlobalKey _tutorialEmojiKey = GlobalKey(debugLabel: 'tutorial-emoji');
+  final GlobalKey _tutorialBuddyKey = GlobalKey(debugLabel: 'tutorial-buddy');
+  List<_GameControlTutorialStep> _gameTutorialSteps = const [];
+  int _gameTutorialStepIndex = 0;
+  bool _gameTutorialShowing = false;
   final Set<OverlayEntry> _emojiFlights = <OverlayEntry>{};
   late final VoiceCallService _voiceCallService;
 
@@ -100,6 +119,9 @@ class _GameScreenState extends ConsumerState<GameScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      unawaited(_showGameControlTutorialIfNeeded());
+    });
     unawaited(ref.read(gameAudioServiceProvider).playGameMusic());
     _voiceCallService = ref.read(voiceCallServiceProvider);
     final gameNotifier = ref.read(gameControllerProvider.notifier);
@@ -692,7 +714,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
                 return ListTile(
                   key: ValueKey('play_fast_target_${player.id}'),
                   leading: CircleAvatar(
-                    backgroundColor: player.color.color,
+                    backgroundColor: player.displayColor.color,
                     radius: 14,
                   ),
                   title: Text(player.name),
@@ -781,14 +803,14 @@ class _GameScreenState extends ConsumerState<GameScreen>
     }
   }
 
-  Future<void> _loadBuddyRelationships(String playerId) async {
+  Future<bool> _loadBuddyRelationships(String playerId) async {
     try {
       final response = await ref.read(apiClientProvider).get(
             '/friends',
             options: Options(headers: {'X-Player-ID': playerId}),
           );
       final entries = response.data is Map ? response.data['entries'] : null;
-      if (!mounted || entries is! List) return;
+      if (!mounted || entries is! List) return false;
       final pendingOutgoing = <String, String>{};
       final buddies = <String>{};
       for (final entry in entries.whereType<Map>()) {
@@ -807,9 +829,11 @@ class _GameScreenState extends ConsumerState<GameScreen>
           ..clear()
           ..addAll(entries
               .whereType<Map>()
-              .map(
-                (entry) => entry['playerId']?.toString() ?? '',
-              )
+              .where((entry) {
+                final status = entry['status']?.toString();
+                return status == 'ACCEPTED' || status == 'PENDING';
+              })
+              .map((entry) => entry['playerId']?.toString() ?? '')
               .where((id) => id.isNotEmpty));
         _outgoingBuddyRequests
           ..clear()
@@ -818,21 +842,73 @@ class _GameScreenState extends ConsumerState<GameScreen>
           ..clear()
           ..addAll(buddies);
       });
+      return true;
     } catch (error) {
       debugPrint('Could not load buddy states for this match: $error');
+      return false;
     }
   }
 
   Future<void> _sendBuddyRequest(String targetPlayerId) async {
-    final playerId = _onlineGameNotifier?.onlineLocalPlayerId;
-    if (playerId == null) return;
-    if (_existingBuddyOrRequestPlayerIds.contains(targetPlayerId)) {
-      _showVoiceCallMessage(_buddyPlayerIds.contains(targetPlayerId)
-          ? 'Both of you are already buddy.'
-          : 'A buddy request is already pending.');
+    final gameNotifier = _onlineGameNotifier;
+    final playerId = gameNotifier?.onlineLocalPlayerId;
+    if (playerId == null ||
+        targetPlayerId == playerId ||
+        _buddyRequestInteractionsInFlight.isNotEmpty ||
+        !_buddyRequestInteractionsInFlight.add(targetPlayerId)) {
       return;
     }
+
     try {
+      // Refresh before opening the dialog so stale relationship state cannot
+      // prompt for a request that is already accepted or pending.
+      if (!await _loadBuddyRelationships(playerId) || !mounted) {
+        if (mounted) {
+          _showVoiceCallMessage('Could not check buddy status. Try again.');
+        }
+        return;
+      }
+      if (_buddyPlayerIds.contains(targetPlayerId)) {
+        _showVoiceCallMessage('You are already buddies!');
+        return;
+      }
+      if (_existingBuddyOrRequestPlayerIds.contains(targetPlayerId)) {
+        _showVoiceCallMessage('Buddy request pending.');
+        return;
+      }
+
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          backgroundColor: AppColors.bgNavy,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
+            side: const BorderSide(color: AppColors.gold, width: 1.5),
+          ),
+          content: const Text(
+            'Would you like to send a buddy request?',
+            style: TextStyle(color: Colors.white, height: 1.4),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('Cancel'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text(
+                'OK',
+                style: TextStyle(
+                  color: AppColors.gold,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true || !mounted) return;
+
       final response = await ref.read(apiClientProvider).post(
             '/friends/requests',
             data: {'playerId': targetPlayerId},
@@ -842,27 +918,49 @@ class _GameScreenState extends ConsumerState<GameScreen>
           response.data is Map ? response.data['status']?.toString() : null;
       final alreadyBuddy =
           response.data is Map && response.data['alreadyBuddy'] == true;
+      final alreadyPending = response.data is Map &&
+          (response.data['alreadyPending'] == true ||
+              response.data['pending'] == true);
       if (!mounted) return;
       setState(() => _existingBuddyOrRequestPlayerIds.add(targetPlayerId));
-      if (status != 'ACCEPTED') {
+      if (status == 'ACCEPTED' || alreadyBuddy) {
+        _outgoingBuddyRequests.remove(targetPlayerId);
+        _buddyPlayerIds.add(targetPlayerId);
+      } else if (alreadyPending) {
         _outgoingBuddyRequests[targetPlayerId] = 'PENDING';
       } else {
-        _buddyPlayerIds.add(targetPlayerId);
+        _outgoingBuddyRequests[targetPlayerId] = 'PENDING';
       }
-      final player = _onlineGameNotifier?.currentState.players
-          .where((candidate) => candidate.id == targetPlayerId)
-          .firstOrNull;
-      final name = player?.name ?? 'Player';
-      _showVoiceCallMessage(status == 'ACCEPTED'
-          ? alreadyBuddy
-              ? 'Both of you are already buddy.'
-              : 'You and $name are buddies now.'
-          : 'Buddy request sent to $name.');
+      _showVoiceCallMessage(
+        alreadyBuddy || status == 'ACCEPTED'
+            ? 'You are already buddies!'
+            : alreadyPending
+                ? 'Buddy request pending.'
+                : 'Buddy request sent.',
+      );
     } on DioException catch (error) {
       final message = error.response?.data is Map
           ? error.response?.data['message']?.toString()
           : null;
-      _showVoiceCallMessage(message ?? 'Could not send the buddy request.');
+      if (!mounted) return;
+      if (error.response?.statusCode == 409 ||
+          _outgoingBuddyRequests.containsKey(targetPlayerId) ||
+          _existingBuddyOrRequestPlayerIds.contains(targetPlayerId)) {
+        _showVoiceCallMessage('Buddy request pending.');
+      } else {
+        _showVoiceCallMessage(
+          message ?? 'Could not send the buddy request. Please try again.',
+        );
+      }
+    } catch (error) {
+      debugPrint('Could not send the buddy request: $error');
+      if (mounted) {
+        _showVoiceCallMessage(
+          'Could not send the buddy request. Please try again.',
+        );
+      }
+    } finally {
+      _buddyRequestInteractionsInFlight.remove(targetPlayerId);
     }
   }
 
@@ -1200,6 +1298,8 @@ class _GameScreenState extends ConsumerState<GameScreen>
                                 compact: true,
                                 onBuddyRequest:
                                     _buddyRequestFor(topLeftPlayer.id),
+                                buddyRequestTutorialKey:
+                                    _buddyTutorialKeyFor(topLeftPlayer.id),
                               ),
                             ),
                           if (topRightPlayer != null)
@@ -1217,6 +1317,8 @@ class _GameScreenState extends ConsumerState<GameScreen>
                                 compact: true,
                                 onBuddyRequest:
                                     _buddyRequestFor(topRightPlayer.id),
+                                buddyRequestTutorialKey:
+                                    _buddyTutorialKeyFor(topRightPlayer.id),
                               ),
                             ),
                         ],
@@ -1302,6 +1404,9 @@ class _GameScreenState extends ConsumerState<GameScreen>
                                     rollArrowPointsUp: false,
                                     onBuddyRequest: _buddyRequestFor(
                                         twoPlayerDisplayOrder[0].id),
+                                    buddyRequestTutorialKey:
+                                        _buddyTutorialKeyFor(
+                                            twoPlayerDisplayOrder[0].id),
                                   ),
                                 ),
                               ),
@@ -1318,7 +1423,8 @@ class _GameScreenState extends ConsumerState<GameScreen>
                                 child: _chatAttachedToPlayerCard(
                                   playerId: twoPlayerDisplayOrder[1].id,
                                   onBuddyRequest: _buddyRequestFor(
-                                      twoPlayerDisplayOrder[1].id),
+                                    twoPlayerDisplayOrder[1].id,
+                                  ),
                                   card: PlayerInfoCard(
                                     player: twoPlayerDisplayOrder[1],
                                     gameState: gameState,
@@ -1330,9 +1436,15 @@ class _GameScreenState extends ConsumerState<GameScreen>
                                     showRollArrow: gameState.turnPhase ==
                                             GameTurnPhase.rollDice &&
                                         gameState.isTurnActiveForPlayer(
-                                            twoPlayerDisplayOrder[1].id),
+                                          twoPlayerDisplayOrder[1].id,
+                                        ),
                                     onBuddyRequest: _buddyRequestFor(
-                                        twoPlayerDisplayOrder[1].id),
+                                      twoPlayerDisplayOrder[1].id,
+                                    ),
+                                    buddyRequestTutorialKey:
+                                        _buddyTutorialKeyFor(
+                                      twoPlayerDisplayOrder[1].id,
+                                    ),
                                   ),
                                 ),
                               ),
@@ -1357,6 +1469,9 @@ class _GameScreenState extends ConsumerState<GameScreen>
                                     compact: true,
                                     onBuddyRequest:
                                         _buddyRequestFor(bottomLeftPlayer.id),
+                                    buddyRequestTutorialKey:
+                                        _buddyTutorialKeyFor(
+                                            bottomLeftPlayer.id),
                                   ),
                                 ),
                               if (bottomRightPlayer != null)
@@ -1374,6 +1489,9 @@ class _GameScreenState extends ConsumerState<GameScreen>
                                     compact: true,
                                     onBuddyRequest:
                                         _buddyRequestFor(bottomRightPlayer.id),
+                                    buddyRequestTutorialKey:
+                                        _buddyTutorialKeyFor(
+                                            bottomRightPlayer.id),
                                   ),
                                 ),
                             ],
@@ -1442,11 +1560,123 @@ class _GameScreenState extends ConsumerState<GameScreen>
                     ],
                   ),
                 ),
+
+              if (_gameTutorialShowing && _gameTutorialSteps.isNotEmpty)
+                Positioned.fill(
+                  child: _GameControlTutorialOverlay(
+                    step: _gameTutorialSteps[_gameTutorialStepIndex],
+                    stepNumber: _gameTutorialStepIndex + 1,
+                    stepCount: _gameTutorialSteps.length,
+                    onPrevious: _gameTutorialStepIndex == 0
+                        ? null
+                        : () => setState(() => _gameTutorialStepIndex--),
+                    onNext: () {
+                      if (_gameTutorialStepIndex + 1 >=
+                          _gameTutorialSteps.length) {
+                        unawaited(_finishGameControlTutorial());
+                      } else {
+                        setState(() => _gameTutorialStepIndex++);
+                      }
+                    },
+                    onSkip: () => unawaited(_finishGameControlTutorial()),
+                  ),
+                ),
             ],
           ),
         ),
       ),
     );
+  }
+
+  Future<void> _showGameControlTutorialIfNeeded() async {
+    final gameNotifier = ref.read(gameControllerProvider.notifier);
+    final isOnlineTwoPlayer = gameNotifier.isOnlineMode &&
+        gameNotifier.currentState.players.length == 2;
+    final storage = ref.read(secureStorageServiceProvider);
+    final alreadyCompleted = isOnlineTwoPlayer
+        ? await storage.hasCompletedOnlineTwoPlayerControlTutorial()
+        : await storage.hasCompletedGameControlTutorial();
+    if (alreadyCompleted || !mounted) return;
+    gameNotifier.pauseTurnTimer();
+    await Future<void>.delayed(const Duration(milliseconds: 350));
+    if (!mounted) return;
+
+    final allSteps = <_GameControlTutorialStep>[
+      _GameControlTutorialStep(
+        _tutorialBackKey,
+        'Return to the game lobby and end the current game.',
+      ),
+      _GameControlTutorialStep(
+        _tutorialMuteMusicKey,
+        'Mute background music.',
+      ),
+      _GameControlTutorialStep(
+        _tutorialVolumeKey,
+        'Adjust the volume to your liking.',
+      ),
+      _GameControlTutorialStep(
+        _tutorialTimerKey,
+        "Ask player's permission to stop the dice timer for a chat friendly Ludo game.",
+      ),
+      _GameControlTutorialStep(
+        _tutorialPlayFastKey,
+        'Buzz another player to play fast.',
+      ),
+      _GameControlTutorialStep(
+        _tutorialGameMusicKey,
+        'Select suitable background music.',
+      ),
+      _GameControlTutorialStep(
+        _tutorialSoundEffectsKey,
+        'Mute all game sounds.',
+      ),
+      _GameControlTutorialStep(
+        _tutorialChatKey,
+        'Connect with friends through text, voice, or video chat!',
+      ),
+      _GameControlTutorialStep(_tutorialEmojiKey, 'React with an emoji.'),
+      _GameControlTutorialStep(
+        _tutorialBuddyKey,
+        'Send a friend request to connect.',
+      ),
+    ];
+    final availableSteps = isOnlineTwoPlayer
+        ? allSteps
+        : allSteps
+            .where((step) => step.target.currentContext != null)
+            .toList();
+    if (availableSteps.isEmpty) {
+      gameNotifier.resumeTurnTimer();
+      return;
+    }
+    setState(() {
+      _gameTutorialSteps = availableSteps;
+      _gameTutorialStepIndex = 0;
+      _gameTutorialShowing = true;
+    });
+  }
+
+  Future<void> _finishGameControlTutorial() async {
+    if (!_gameTutorialShowing) return;
+    try {
+      final gameNotifier = ref.read(gameControllerProvider.notifier);
+      final storage = ref.read(secureStorageServiceProvider);
+      if (gameNotifier.isOnlineMode &&
+          gameNotifier.currentState.players.length == 2) {
+        await storage.markOnlineTwoPlayerControlTutorialCompleted();
+      } else {
+        await storage.markGameControlTutorialCompleted();
+      }
+    } catch (error) {
+      debugPrint('Could not save game tutorial status: $error');
+    }
+    if (!mounted) return;
+    setState(() {
+      _gameTutorialShowing = false;
+      _gameTutorialSteps = const [];
+      _gameTutorialStepIndex = 0;
+    });
+    ref.read(gameControllerProvider.notifier).resumeTurnTimer();
   }
 
   Widget _buildBackButtonRow(
@@ -1465,6 +1695,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
           child: Row(
             children: [
               _CompactBackButton(
+                key: _tutorialBackKey,
                 onPressed: () => _confirmExitDialog(context),
               ),
               const Spacer(),
@@ -1495,6 +1726,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
         mainAxisSize: MainAxisSize.min,
         children: [
           _FloatingAudioButton(
+            key: _tutorialMuteMusicKey,
             tooltip: audioService.musicEnabled ? 'Mute music' : 'Enable music',
             icon: audioService.musicEnabled
                 ? Icons.music_note_rounded
@@ -1506,6 +1738,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
           ),
           const SizedBox(width: 4),
           _FloatingAudioButton(
+            key: _tutorialVolumeKey,
             tooltip: 'Music volume',
             icon: Icons.volume_up_rounded,
             iconAsset: 'assets/images/sound-control.webp',
@@ -1516,6 +1749,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
           if (showStopDiceTimer) ...[
             const SizedBox(width: 4),
             _FloatingAudioButton(
+              key: _tutorialTimerKey,
               tooltip: diceTimerStopped
                   ? 'Dice timer turned off'
                   : 'Turn off dice timer',
@@ -1528,6 +1762,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
           if (showPlayFastAlert) ...[
             const SizedBox(width: 4),
             _FloatingAudioButton(
+              key: _tutorialPlayFastKey,
               tooltip: 'Play fast alert',
               icon: const IconData(0xe749, fontFamily: 'MaterialIcons'),
               isEnabled: true,
@@ -1536,6 +1771,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
           ],
           const SizedBox(width: 4),
           _FloatingAudioButton(
+            key: _tutorialGameMusicKey,
             tooltip: 'Gameplay music: ${audioService.gameMusicTrack.label}',
             icon: Icons.queue_music_rounded,
             isEnabled: true,
@@ -1543,6 +1779,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
           ),
           const SizedBox(width: 4),
           _FloatingAudioButton(
+            key: _tutorialSoundEffectsKey,
             tooltip: audioService.effectsEnabled
                 ? 'Mute sound effects'
                 : 'Enable sound effects',
@@ -1671,9 +1908,12 @@ class _GameScreenState extends ConsumerState<GameScreen>
               showChatButton ? MainAxisAlignment.start : MainAxisAlignment.end,
           children: [
             if (showChatButton && localPlayerId != null) ...[
-              OnlineChatButton(
-                compact: true,
-                onPressed: () => _openOnlineChat(context),
+              KeyedSubtree(
+                key: _tutorialChatKey,
+                child: OnlineChatButton(
+                  compact: true,
+                  onPressed: () => _openOnlineChat(context),
+                ),
               ),
               if (showOpponentTyping) ...[
                 const SizedBox(width: 4),
@@ -1738,9 +1978,12 @@ class _GameScreenState extends ConsumerState<GameScreen>
                   : null,
             ),
             if (showChatButton && gameNotifier.onlineLocalPlayerId != null)
-              OnlineChatButton(
-                compact: true,
-                onPressed: () => _openOnlineChat(context),
+              KeyedSubtree(
+                key: _tutorialChatKey,
+                child: OnlineChatButton(
+                  compact: true,
+                  onPressed: () => _openOnlineChat(context),
+                ),
               ),
             if (isTyping)
               const OnlineChatTypingIndicator(compact: true)
@@ -1798,9 +2041,12 @@ class _GameScreenState extends ConsumerState<GameScreen>
           Positioned(
             left: 0,
             bottom: 0,
-            child: OnlineChatButton(
-              compact: true,
-              onPressed: () => _openOnlineChat(context),
+            child: KeyedSubtree(
+              key: _tutorialChatKey,
+              child: OnlineChatButton(
+                compact: true,
+                onPressed: () => _openOnlineChat(context),
+              ),
             ),
           ),
         if (isTyping)
@@ -1863,33 +2109,38 @@ class _GameScreenState extends ConsumerState<GameScreen>
     return playerCard;
   }
 
-  Widget _emojiReactionButton(String playerId) => Material(
-        color: const Color(0xFF073D22),
-        shape: const CircleBorder(),
-        child: InkWell(
-          onTap: () => _openEmojiPicker(playerId),
-          customBorder: const CircleBorder(),
-          child: Container(
-            width: 42,
-            height: 42,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              border: Border.all(
-                color: const Color(0xFF35F26B),
-                width: 2.5,
-              ),
-              boxShadow: const [
-                BoxShadow(
-                  color: Color(0xAA24EA59),
-                  blurRadius: 12,
-                  spreadRadius: 1,
+  Widget _emojiReactionButton(String playerId) => KeyedSubtree(
+        key: playerId == _firstOnlineOpponentPlayerId()
+            ? _tutorialEmojiKey
+            : null,
+        child: Material(
+          color: const Color(0xFF073D22),
+          shape: const CircleBorder(),
+          child: InkWell(
+            onTap: () => _openEmojiPicker(playerId),
+            customBorder: const CircleBorder(),
+            child: Container(
+              width: 42,
+              height: 42,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: const Color(0xFF35F26B),
+                  width: 2.5,
                 ),
-              ],
-            ),
-            child: const Icon(
-              Icons.emoji_emotions_rounded,
-              color: Color(0xFF49F478),
-              size: 27,
+                boxShadow: const [
+                  BoxShadow(
+                    color: Color(0xAA24EA59),
+                    blurRadius: 12,
+                    spreadRadius: 1,
+                  ),
+                ],
+              ),
+              child: const Icon(
+                Icons.emoji_emotions_rounded,
+                color: Color(0xFF49F478),
+                size: 27,
+              ),
             ),
           ),
         ),
@@ -1908,6 +2159,19 @@ class _GameScreenState extends ConsumerState<GameScreen>
     }
     return () => unawaited(_sendBuddyRequest(playerId));
   }
+
+  String? _firstOnlineOpponentPlayerId() {
+    final gameNotifier = ref.read(gameControllerProvider.notifier);
+    final localPlayerId = gameNotifier.onlineLocalPlayerId;
+    if (!gameNotifier.isOnlineMode || localPlayerId == null) return null;
+    return gameNotifier.currentState.players
+        .where((player) => player.id != localPlayerId)
+        .firstOrNull
+        ?.id;
+  }
+
+  Key? _buddyTutorialKeyFor(String playerId) =>
+      playerId == _firstOnlineOpponentPlayerId() ? _tutorialBuddyKey : null;
 
   Future<void> _openEmojiPicker(String targetPlayerId) async {
     final emoji = await EmojiPickerDialog.show(context);
@@ -2284,7 +2548,8 @@ class _GameScreenState extends ConsumerState<GameScreen>
                 onPressed: () => Navigator.of(dialogContext).pop(player),
                 child: Row(
                   children: [
-                    Icon(Icons.circle, size: 10, color: player.color.color),
+                    Icon(Icons.circle,
+                        size: 10, color: player.displayColor.color),
                     const SizedBox(width: 10),
                     Expanded(child: Text(player.name)),
                   ],
@@ -2569,8 +2834,207 @@ class _EmojiFlightAnimationState extends State<_EmojiFlightAnimation>
       );
 }
 
+class _GameControlTutorialStep {
+  const _GameControlTutorialStep(this.target, this.message);
+
+  final GlobalKey target;
+  final String message;
+}
+
+class _GameControlTutorialOverlay extends StatelessWidget {
+  const _GameControlTutorialOverlay({
+    required this.step,
+    required this.stepNumber,
+    required this.stepCount,
+    required this.onPrevious,
+    required this.onNext,
+    required this.onSkip,
+  });
+
+  final _GameControlTutorialStep step;
+  final int stepNumber;
+  final int stepCount;
+  final VoidCallback? onPrevious;
+  final VoidCallback onNext;
+  final VoidCallback onSkip;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+        builder: (context, constraints) {
+          final overlayObject = context.findRenderObject();
+          final targetObject = step.target.currentContext?.findRenderObject();
+          Rect? targetRect;
+          if (overlayObject is RenderBox && targetObject is RenderBox) {
+            final overlayOrigin = overlayObject.localToGlobal(Offset.zero);
+            targetRect =
+                (targetObject.localToGlobal(Offset.zero) & targetObject.size)
+                    .shift(-overlayOrigin)
+                    .inflate(7);
+          }
+          final showPopupAbove = targetRect != null &&
+              targetRect.center.dy > constraints.maxHeight * 0.56;
+
+          return Stack(
+            children: [
+              Positioned.fill(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () {},
+                  child: CustomPaint(
+                    painter: _GameTutorialHighlightPainter(targetRect),
+                    child: const SizedBox.expand(),
+                  ),
+                ),
+              ),
+              Positioned(
+                left: 16,
+                right: 16,
+                top: showPopupAbove ? 18 : null,
+                bottom: showPopupAbove ? null : 18,
+                child: Material(
+                  color: const Color(0xFF102447),
+                  elevation: 18,
+                  borderRadius: BorderRadius.circular(18),
+                  child: Container(
+                    padding: const EdgeInsets.fromLTRB(17, 15, 17, 12),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(color: AppColors.gold, width: 1.5),
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                'GAME GUIDE',
+                                style: GoogleFonts.poppins(
+                                  color: AppColors.gold,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: 0.8,
+                                ),
+                              ),
+                            ),
+                            Text(
+                              '$stepNumber / $stepCount',
+                              style: GoogleFonts.poppins(
+                                color: Colors.white70,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          step.message,
+                          style: GoogleFonts.poppins(
+                            color: Colors.white,
+                            fontSize: 14,
+                            height: 1.35,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        Row(
+                          children: [
+                            TextButton(
+                              onPressed: onSkip,
+                              style: TextButton.styleFrom(
+                                foregroundColor: Colors.white70,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 7,
+                                ),
+                              ),
+                              child: const Text('Skip tutorial'),
+                            ),
+                            const Spacer(),
+                            if (onPrevious != null)
+                              TextButton(
+                                onPressed: onPrevious,
+                                style: TextButton.styleFrom(
+                                  foregroundColor: Colors.white,
+                                ),
+                                child: const Text('Previous'),
+                              ),
+                            FilledButton(
+                              onPressed: onNext,
+                              style: FilledButton.styleFrom(
+                                backgroundColor: AppColors.gold,
+                                foregroundColor: AppColors.bgNavy,
+                              ),
+                              child: Text(
+                                stepNumber == stepCount ? 'Done' : 'Next',
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
+      );
+}
+
+class _GameTutorialHighlightPainter extends CustomPainter {
+  const _GameTutorialHighlightPainter(this.targetRect);
+
+  final Rect? targetRect;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.saveLayer(Offset.zero & size, Paint());
+    canvas.drawRect(
+      Offset.zero & size,
+      Paint()..color = const Color(0xD9000715),
+    );
+    if (targetRect != null) {
+      final highlight = RRect.fromRectAndRadius(
+        targetRect!,
+        const Radius.circular(14),
+      );
+      canvas.drawRRect(
+        highlight,
+        Paint()..blendMode = BlendMode.clear,
+      );
+    }
+    canvas.restore();
+    if (targetRect != null) {
+      final highlight = RRect.fromRectAndRadius(
+        targetRect!,
+        const Radius.circular(14),
+      );
+      canvas.drawRRect(
+        highlight,
+        Paint()
+          ..color = AppColors.gold.withValues(alpha: 0.28)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 9
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 7),
+      );
+      canvas.drawRRect(
+        highlight,
+        Paint()
+          ..color = AppColors.gold
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 3,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _GameTutorialHighlightPainter oldDelegate) =>
+      oldDelegate.targetRect != targetRect;
+}
+
 class _CompactBackButton extends StatelessWidget {
-  const _CompactBackButton({required this.onPressed});
+  const _CompactBackButton({super.key, required this.onPressed});
 
   final VoidCallback onPressed;
 
@@ -2606,6 +3070,7 @@ class _CompactBackButton extends StatelessWidget {
 
 class _FloatingAudioButton extends StatelessWidget {
   const _FloatingAudioButton({
+    super.key,
     required this.tooltip,
     required this.icon,
     this.iconAsset,

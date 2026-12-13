@@ -32,7 +32,7 @@ class DiceRollerWidget extends StatelessWidget {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
             decoration: BoxDecoration(
-              color: gameState.currentPlayer.color.color,
+              color: gameState.currentPlayer.displayColor.color,
               borderRadius: BorderRadius.circular(12),
               border: Border.all(color: _turnHighlight, width: 2),
             ),

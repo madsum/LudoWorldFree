@@ -36,6 +36,31 @@ class SecureStorageService {
     return value == null ? null : double.tryParse(value);
   }
 
+  Future<bool> hasCompletedFeatureTutorial() async =>
+      await _storage.read(key: 'feature_tutorial_completed') == 'true';
+
+  Future<void> markFeatureTutorialCompleted() async {
+    await _storage.write(key: 'feature_tutorial_completed', value: 'true');
+  }
+
+  Future<bool> hasCompletedGameControlTutorial() async =>
+      await _storage.read(key: 'game_control_tutorial_completed') == 'true';
+
+  Future<void> markGameControlTutorialCompleted() async {
+    await _storage.write(key: 'game_control_tutorial_completed', value: 'true');
+  }
+
+  Future<bool> hasCompletedOnlineTwoPlayerControlTutorial() async =>
+      await _storage.read(key: 'online_two_player_control_tutorial_completed') ==
+      'true';
+
+  Future<void> markOnlineTwoPlayerControlTutorialCompleted() async {
+    await _storage.write(
+      key: 'online_two_player_control_tutorial_completed',
+      value: 'true',
+    );
+  }
+
   Future<void> saveDailyRewardReminderEnabled(bool enabled) async {
     await _storage.write(
       key: 'daily_reward_reminder_enabled',

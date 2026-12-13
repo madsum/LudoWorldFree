@@ -9,7 +9,12 @@ class PlayerModel {
   final String countryFlag;
   final int coins;
   final int diamonds;
+  /// Unique color used for this player's board lane and game identity.
   final LudoColor color;
+  /// The color chosen by the player and synchronized with the match.
+  final LudoColor selectedColor;
+  /// Device-local color used only when drawing this player's pieces and UI.
+  final LudoColor displayColor;
   final bool isBot;
   final List<PawnModel> pawns;
   final int rank; // 0: Not finished, 1: 1st Place, 2: 2nd, 3: 3rd, 4: 4th
@@ -26,7 +31,9 @@ class PlayerModel {
     this.countryFlag = '🌐',
     this.coins = 0,
     this.diamonds = 0,
-    required this.color,
+    required LudoColor color,
+    LudoColor? selectedColor,
+    LudoColor? displayColor,
     required this.isBot,
     required this.pawns,
     this.rank = 0,
@@ -34,7 +41,9 @@ class PlayerModel {
     this.missedTurns = 0,
     this.isEliminated = false,
     this.eliminationOrder = 0,
-  });
+  })  : color = color,
+        selectedColor = selectedColor ?? color,
+        displayColor = displayColor ?? selectedColor ?? color;
 
   bool get isWinner => rank > 0;
   bool get hasAllPawnsHome => pawns.every((p) => p.isFinished);
@@ -48,6 +57,8 @@ class PlayerModel {
     int coins = 0,
     int diamonds = 0,
     required LudoColor color,
+    LudoColor? selectedColor,
+    LudoColor? displayColor,
     required bool isBot,
   }) {
     return PlayerModel(
@@ -59,6 +70,8 @@ class PlayerModel {
       coins: coins,
       diamonds: diamonds,
       color: color,
+      selectedColor: selectedColor,
+      displayColor: displayColor,
       isBot: isBot,
       pawns: List.generate(
         4,
@@ -77,6 +90,8 @@ class PlayerModel {
     String? countryFlag,
     int? coins,
     int? diamonds,
+    LudoColor? selectedColor,
+    LudoColor? displayColor,
     List<PawnModel>? pawns,
     int? rank,
     Map<LudoColor, int>? killCounts,
@@ -93,6 +108,8 @@ class PlayerModel {
       coins: coins ?? this.coins,
       diamonds: diamonds ?? this.diamonds,
       color: color,
+      selectedColor: selectedColor ?? this.selectedColor,
+      displayColor: displayColor ?? this.displayColor,
       isBot: isBot,
       pawns: pawns ?? this.pawns,
       rank: rank ?? this.rank,
@@ -112,6 +129,8 @@ class PlayerModel {
         coins: coins,
         diamonds: diamonds,
         color: nextColor,
+        selectedColor: selectedColor,
+        displayColor: displayColor,
         isBot: isBot,
         pawns: pawns
             .map((pawn) => pawn.copyWith(color: nextColor))

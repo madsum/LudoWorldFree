@@ -651,6 +651,11 @@ class _OnlineMatchmakingDialogState
           coins: (raw['coins'] as num?)?.toInt() ?? 0,
           diamonds: (raw['diamonds'] as num?)?.toInt() ?? 0,
           color: color.first,
+          selectedColor: LudoColor.values
+                  .where((value) =>
+                      value.name == raw['selectedColor']?.toString())
+                  .firstOrNull ??
+              color.first,
           isBot: false,
         ));
       }

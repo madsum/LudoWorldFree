@@ -257,7 +257,7 @@ class VictoryDialog extends StatelessWidget {
                             width: 24,
                             height: 24,
                             decoration: BoxDecoration(
-                              color: player.color.color,
+                              color: player.displayColor.color,
                               shape: BoxShape.circle,
                               border:
                                   Border.all(color: Colors.white, width: 1.2),
@@ -442,24 +442,22 @@ class VictoryDialog extends StatelessWidget {
   }
 
   Widget _buildPawnKillsRow(PlayerModel player, {required bool isWinner}) {
-    final opponentColors = gameState.players
-        .map((p) => p.color)
-        .where((color) => color != player.color)
-        .toSet()
+    final opponents = gameState.players
+        .where((opponent) => opponent.id != player.id)
         .toList(growable: false);
 
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        for (var index = 0; index < opponentColors.length; index++) ...[
+        for (var index = 0; index < opponents.length; index++) ...[
           if (index > 0) const SizedBox(width: 8),
           Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              LudoPawnIcon(color: opponentColors[index], size: 11),
+              LudoPawnIcon(color: opponents[index].displayColor, size: 11),
               const SizedBox(width: 2),
               Text(
-                '×${player.killCounts[opponentColors[index]] ?? 0}',
+                '×${player.killCounts[opponents[index].color] ?? 0}',
                 style: GoogleFonts.poppins(
                   fontSize: 10,
                   fontWeight: FontWeight.bold,

@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../features/auth/presentation/login_screen.dart';
 import '../features/game/presentation/game_screen.dart';
 import '../features/home/presentation/home_screen.dart';
+import '../features/home/presentation/widgets/feature_tutorial_screen.dart';
 import '../features/splash/presentation/splash_screen.dart';
 
 final GlobalKey<NavigatorState> appNavigatorKey = GlobalKey<NavigatorState>();
@@ -37,6 +38,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => HomeScreen(
           initialFriendRoomCode: state.uri.queryParameters['code'],
         ),
+      ),
+      GoRoute(
+        path: '/tutorial',
+        name: 'tutorial',
+        builder: (context, state) => const FeatureTutorialScreen(),
       ),
       GoRoute(
         path: '/game',

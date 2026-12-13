@@ -21,6 +21,7 @@ class PlayerInfoCard extends StatefulWidget {
   final bool rollArrowPointsUp;
   final bool showPlayerDot;
   final VoidCallback? onBuddyRequest;
+  final Key? buddyRequestTutorialKey;
 
   const PlayerInfoCard({
     super.key,
@@ -34,6 +35,7 @@ class PlayerInfoCard extends StatefulWidget {
     this.rollArrowPointsUp = false,
     this.showPlayerDot = false,
     this.onBuddyRequest,
+    this.buddyRequestTutorialKey,
   });
 
   @override
@@ -192,11 +194,11 @@ class _PlayerInfoCardState extends State<PlayerInfoCard>
             ? _turnHighlight
             : widget.player.isEliminated
                 ? Color.lerp(
-                    widget.player.color.color,
+                    widget.player.displayColor.color,
                     const Color(0xFF10182B),
                     0.58,
                   )!
-                : widget.player.color.color;
+                : widget.player.displayColor.color;
         final cardBorderColor = widget.isCurrentTurn
             ? Color.lerp(
                 const Color(0xFF820152),
@@ -288,7 +290,10 @@ class _PlayerInfoCardState extends State<PlayerInfoCard>
                                 ),
                                 if (widget.onBuddyRequest != null) ...[
                                   const SizedBox(width: 3),
-                                  _buddySign(widget.compact ? 14 : 17),
+                                  _buddySign(
+                                    widget.compact ? 14 : 17,
+                                    key: widget.buddyRequestTutorialKey,
+                                  ),
                                 ],
                               ],
                             ),
@@ -387,13 +392,13 @@ class _PlayerInfoCardState extends State<PlayerInfoCard>
                                       !widget.player.isEliminated &&
                                       !widget.gameState.isGameOver,
                                   canRoll: canRoll,
-                                  playerColor: widget.player.color,
+                                  playerColor: widget.player.displayColor,
                                   size: widget.compact ? 24 : 28,
                                   onTap: widget.onRoll,
                                 ),
 
                                 // Opponent Killed Pawns Stats in the Same Line
-                                if (_opponentColors.isNotEmpty) ...[
+                                if (_opponentPlayers.isNotEmpty) ...[
                                   const SizedBox(width: 4),
                                   Expanded(
                                     child: SingleChildScrollView(
@@ -403,14 +408,16 @@ class _PlayerInfoCardState extends State<PlayerInfoCard>
                                         mainAxisSize: MainAxisSize.min,
                                         children: [
                                           for (var index = 0;
-                                              index < _opponentColors.length;
+                                              index < _opponentPlayers.length;
                                               index++) ...[
                                             if (index > 0)
                                               const SizedBox(width: 3),
                                             _OpponentKillStat(
-                                              color: _opponentColors[index],
+                                              color: _opponentPlayers[index]
+                                                  .displayColor,
                                               count: widget.player.killCounts[
-                                                      _opponentColors[index]] ??
+                                                      _opponentPlayers[index]
+                                                          .color] ??
                                                   0,
                                               compact: widget.compact,
                                             ),
@@ -496,7 +503,7 @@ class _PlayerInfoCardState extends State<PlayerInfoCard>
             ),
             if (widget.onBuddyRequest != null) ...[
               const SizedBox(width: 3),
-              _buddySign(16),
+              _buddySign(16, key: widget.buddyRequestTutorialKey),
             ],
           ],
         ),
@@ -601,14 +608,14 @@ class _PlayerInfoCardState extends State<PlayerInfoCard>
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     for (var index = 0;
-                        index < _opponentColors.length;
+                        index < _opponentPlayers.length;
                         index++) ...[
                       if (index > 0) const SizedBox(width: 4),
                       _OpponentKillStat(
-                        color: _opponentColors[index],
-                        count:
-                            widget.player.killCounts[_opponentColors[index]] ??
-                                0,
+                        color: _opponentPlayers[index].displayColor,
+                        count: widget.player
+                                .killCounts[_opponentPlayers[index].color] ??
+                            0,
                         compact: true,
                       ),
                     ],
@@ -624,7 +631,8 @@ class _PlayerInfoCardState extends State<PlayerInfoCard>
     );
   }
 
-  Widget _buddySign(double size) => Tooltip(
+  Widget _buddySign(double size, {Key? key}) => Tooltip(
+        key: key,
         message: 'Tap this player card to send a buddy request',
         child: IgnorePointer(
           child: Icon(
@@ -677,10 +685,8 @@ class _PlayerInfoCardState extends State<PlayerInfoCard>
     );
   }
 
-  List<LudoColor> get _opponentColors => widget.gameState.players
-      .map((player) => player.color)
-      .where((color) => color != widget.player.color)
-      .toSet()
+  List<PlayerModel> get _opponentPlayers => widget.gameState.players
+      .where((player) => player.id != widget.player.id)
       .toList(growable: false);
 }
 
@@ -709,7 +715,7 @@ class SharedDiceButton extends StatelessWidget {
       isRolling: gameState.isDiceRolling,
       isActive: isActive,
       canRoll: canRoll,
-      playerColor: gameState.currentPlayer.color,
+      playerColor: gameState.currentPlayer.displayColor,
       size: 56,
       onTap: onRoll,
     );
@@ -780,7 +786,7 @@ class _MissedTurnDots extends StatelessWidget {
             color: const Color(0xEE05070C),
             borderRadius: BorderRadius.circular(4),
             border: Border.all(
-              color: player.color.color.withValues(alpha: 0.85),
+              color: player.displayColor.color.withValues(alpha: 0.85),
               width: 1,
             ),
             boxShadow: const [

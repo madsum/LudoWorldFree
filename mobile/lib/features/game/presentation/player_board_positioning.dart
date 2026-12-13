@@ -7,12 +7,14 @@ class PlayerBoardPositioning {
     required this.localPlayer,
     required this.quarterTurns,
     required this.playersByCorner,
-  });
+    required List<PlayerModel?> playersBySeat,
+  }) : _playersBySeat = playersBySeat;
 
-  /// Players ordered as top-left, top-right, bottom-right, bottom-left.
+  /// Players in visual corner order, with empty corners omitted.
   final List<PlayerModel> playersByCorner;
   final PlayerModel? localPlayer;
   final int quarterTurns;
+  final List<PlayerModel?> _playersBySeat;
 
   factory PlayerBoardPositioning.forGame(
     GameState gameState, {
@@ -31,24 +33,34 @@ class PlayerBoardPositioning {
         gameState.players.firstOrNull;
     final turns = local == null ? 0 : (3 - local.color.index) % 4;
     final corners = List<PlayerModel?>.filled(4, null);
-    for (final player in gameState.players) {
-      final corner = (player.color.index + turns) % 4;
-      corners[corner] = player;
+    if (gameState.players.length == 2 &&
+        local != null &&
+        resolvedLocalId != null) {
+      // Keep the remote player opposite the local seat in online two-player
+      // games.
+      final remote = gameState.players
+          .where((player) => player.id != local.id)
+          .firstOrNull;
+      corners[3] = local;
+      if (remote != null) corners[1] = remote;
+    } else {
+      for (final player in gameState.players) {
+        final corner = (player.color.index + turns) % 4;
+        corners[corner] = player;
+      }
     }
     return PlayerBoardPositioning._(
       localPlayer: local,
       quarterTurns: turns,
       playersByCorner: corners.whereType<PlayerModel>().toList(growable: false),
+      playersBySeat: List<PlayerModel?>.unmodifiable(corners),
     );
   }
 
   /// Looks up the player whose rotated home quadrant occupies [corner].
   PlayerModel? playerAtCorner(int corner) {
     final wanted = corner % 4;
-    for (final player in playersByCorner) {
-      if ((player.color.index + quarterTurns) % 4 == wanted) return player;
-    }
-    return null;
+    return _playersBySeat[wanted];
   }
 
   List<PlayerModel> get twoPlayerOrder {

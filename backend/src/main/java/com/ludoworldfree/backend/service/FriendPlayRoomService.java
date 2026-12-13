@@ -96,9 +96,6 @@ public class FriendPlayRoomService {
         if (seats.size() >= room.getPlayerCount()) throw conflict("This room is full.");
 
         String color = normalizeColor(request.selectedColor());
-        if (seats.stream().anyMatch(seat -> seat.selectedColor().equals(color))) {
-            throw conflict("That color is already taken. Choose another color.");
-        }
         String sessionId = validateSession(request.sessionId());
         long balance = wallets.findByPlayerId(playerId).map(w -> w.getBalance()).orElse(2000L);
         if (balance < room.getEntryFee()) {
@@ -258,25 +255,24 @@ public class FriendPlayRoomService {
         match.setPlayerCount(room.getPlayerCount());
         match.setGameMode(room.getGameMode());
         match.setMessage("Friend room is ready.");
-        match.setPlayers(java.util.stream.IntStream.range(0, seats.size())
-                .mapToObj(index -> matchPlayer(seats.get(index),
-                        matchColor(seats.get(index))))
-                .toList());
+        Map<UUID, MatchmakingResponseDto.MatchPlayerDto> matchPlayers = match.getPlayers()
+                .stream().collect(java.util.stream.Collectors.toMap(
+                        MatchmakingResponseDto.MatchPlayerDto::id, player -> player));
+        match.setPlayers(seats.stream().map(seat -> matchPlayer(
+                seat, matchPlayers.get(seat.playerId()))).toList());
         return match;
     }
 
     private MatchmakingResponseDto.MatchPlayerDto matchPlayer(
-            FriendPlayRoomSeatDto seat, String color) {
+            FriendPlayRoomSeatDto seat, MatchmakingResponseDto.MatchPlayerDto roomPlayer) {
         var wallet = wallets.findByPlayerId(seat.playerId()).orElse(null);
         return new MatchmakingResponseDto.MatchPlayerDto(
                 seat.playerId(), seat.displayName(), seat.avatarUrl(),
-                seat.country(), seat.countryFlag(), color,
+                seat.country(), seat.countryFlag(),
+                roomPlayer == null ? seat.selectedColor() : roomPlayer.color(),
+                seat.selectedColor(),
                 wallet == null ? 0 : wallet.getBalance(),
                 wallet == null ? 0 : wallet.getDiamonds());
-    }
-
-    private String matchColor(FriendPlayRoomSeatDto seat) {
-        return seat.selectedColor().toLowerCase();
     }
 
     private List<FriendPlayRoomSeatDto> readSeats(FriendPlayRoom room) {
