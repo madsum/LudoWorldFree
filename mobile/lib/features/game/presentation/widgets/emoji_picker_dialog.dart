@@ -43,36 +43,65 @@ class EmojiPickerDialog extends StatelessWidget {
       insetPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 24),
       child: Container(
         constraints:
-            BoxConstraints(maxWidth: 560, maxHeight: screenHeight * .76),
+            BoxConstraints(maxWidth: 560, maxHeight: screenHeight * .74),
         padding: const EdgeInsets.fromLTRB(12, 12, 12, 10),
         decoration: BoxDecoration(
           gradient: const LinearGradient(
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
-            colors: [Color(0xFF073C91), Color(0xFF071D59), Color(0xFF101642)],
+            colors: [
+              Color(0xFF218DF4),
+              Color(0xFF1465D7),
+              Color(0xFF1049AA),
+              Color(0xFF102F78),
+            ],
           ),
           borderRadius: BorderRadius.circular(22),
           border: Border.all(color: const Color(0xFFFFD45A), width: 2),
           boxShadow: const [
-            BoxShadow(color: Colors.black87, blurRadius: 28, spreadRadius: 3),
+            BoxShadow(
+              color: Color(0x99000000),
+              blurRadius: 28,
+              spreadRadius: 3,
+              offset: Offset(0, 8),
+            ),
+            BoxShadow(
+              color: Color(0x8872C9FF),
+              blurRadius: 24,
+              spreadRadius: 2,
+            ),
+            BoxShadow(
+              color: Color(0x66FFD45A),
+              blurRadius: 12,
+              spreadRadius: 1,
+            ),
           ],
         ),
         child: Column(
+          mainAxisSize: MainAxisSize.min,
           children: [
             Container(
               width: 220,
               padding: const EdgeInsets.symmetric(vertical: 7),
               decoration: BoxDecoration(
                 gradient: const LinearGradient(
-                  colors: [Color(0xFFFF5B24), Color(0xFFD80D20)],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [
+                    Color(0xFFFFA23A),
+                    Color(0xFFFF542D),
+                    Color(0xFFE20E32),
+                  ],
                 ),
                 borderRadius: BorderRadius.circular(24),
                 border: Border.all(color: const Color(0xFFFFB55A), width: 2),
                 boxShadow: const [
+                  BoxShadow(color: Color(0x88FFB53D), blurRadius: 15),
                   BoxShadow(
-                      color: Colors.black45,
-                      blurRadius: 8,
-                      offset: Offset(0, 4)),
+                    color: Colors.black45,
+                    blurRadius: 8,
+                    offset: Offset(0, 4),
+                  ),
                 ],
               ),
               child: Text(
@@ -82,13 +111,19 @@ class EmojiPickerDialog extends StatelessWidget {
                   color: Colors.white,
                   fontSize: 23,
                   fontWeight: FontWeight.w800,
-                  shadows: const [Shadow(color: Colors.black87, blurRadius: 4)],
+                  shadows: const [
+                    Shadow(color: Color(0xAA7D1700), blurRadius: 4),
+                    Shadow(color: Color(0x88FFFFFF), blurRadius: 1),
+                  ],
                 ),
               ),
             ),
             const SizedBox(height: 12),
-            Expanded(
+            Flexible(
+              fit: FlexFit.loose,
               child: GridView.builder(
+                shrinkWrap: true,
+                physics: const BouncingScrollPhysics(),
                 padding: const EdgeInsets.only(bottom: 4),
                 itemCount: emojis.length,
                 gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
@@ -103,14 +138,28 @@ class EmojiPickerDialog extends StatelessWidget {
                 ),
               ),
             ),
-            TextButton(
+            TextButton.icon(
               onPressed: () => Navigator.of(context).pop(),
-              child: Text(
+              style: TextButton.styleFrom(
+                backgroundColor: const Color(0xFF0875D9),
+                foregroundColor: Colors.white,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 24, vertical: 10),
+                side: const BorderSide(color: Color(0xFFFFD45A), width: 1.5),
+                shape: const StadiumBorder(),
+                shadowColor: const Color(0xFF66CFFF),
+                elevation: 8,
+              ),
+              icon: const Icon(Icons.close_rounded, size: 18),
+              label: Text(
                 'CLOSE',
                 style: GoogleFonts.poppins(
-                  color: Colors.white70,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: 1.3,
+                  color: Colors.white,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 1.5,
+                  shadows: const [
+                    Shadow(color: Color(0xCC064B9C), blurRadius: 5),
+                  ],
                 ),
               ),
             ),
@@ -139,13 +188,14 @@ class _EmojiTile extends StatelessWidget {
                 center: Alignment(-0.35, -0.72),
                 radius: 1.45,
                 colors: [
-                  Color(0xFF3E9BFA),
-                  Color(0xFF1269C2),
-                  Color(0xFF07336F),
+                  Color(0xFF8AE8FF),
+                  Color(0xFF39AFFF),
+                  Color(0xFF1378E4),
+                  Color(0xFF0753B1),
                 ],
               ),
               borderRadius: BorderRadius.circular(13),
-              border: Border.all(color: const Color(0xFFFFD45A), width: 1.7),
+              border: Border.all(color: const Color(0xFFFFDF76), width: 2),
               boxShadow: const [
                 BoxShadow(
                   color: Color(0xAA000000),
@@ -153,9 +203,13 @@ class _EmojiTile extends StatelessWidget {
                   offset: Offset(0, 3),
                 ),
                 BoxShadow(
-                  color: Color(0x553AA9FF),
-                  blurRadius: 12,
-                  spreadRadius: 1,
+                  color: Color(0x8876D5FF),
+                  blurRadius: 16,
+                  spreadRadius: 2,
+                ),
+                BoxShadow(
+                  color: Color(0x66FFD45A),
+                  blurRadius: 8,
                 ),
               ],
             ),
@@ -167,15 +221,15 @@ class _EmojiTile extends StatelessWidget {
                   left: 11,
                   child: IgnorePointer(
                     child: Container(
-                      width: 26,
-                      height: 8,
+                      width: 34,
+                      height: 10,
                       decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.22),
+                        color: Colors.white.withValues(alpha: 0.42),
                         borderRadius: BorderRadius.circular(8),
                         boxShadow: [
                           BoxShadow(
-                            color: Colors.white.withValues(alpha: 0.22),
-                            blurRadius: 8,
+                            color: Colors.white.withValues(alpha: 0.38),
+                            blurRadius: 10,
                           ),
                         ],
                       ),
@@ -188,11 +242,10 @@ class _EmojiTile extends StatelessWidget {
                   Text(
                     emoji,
                     style: const TextStyle(
-                      fontSize: 39,
+                      fontSize: 41,
                       shadows: [
-                        Shadow(color: Color(0xCCFFFFFF), blurRadius: 12),
-                        Shadow(color: Color(0x88FFD54F), blurRadius: 18),
-                        Shadow(color: Color(0x99000000), blurRadius: 4),
+                        Shadow(color: Color(0xDDFFFFFF), blurRadius: 10),
+                        Shadow(color: Color(0xAAFFD54F), blurRadius: 16),
                       ],
                     ),
                   ),

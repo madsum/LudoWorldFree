@@ -485,7 +485,8 @@ public class OnlineMatchRoom {
     }
 
     public int issueDiceRoll(UUID playerId, int rollOpportunityId, int diceValue) {
-        if (status != Status.READY || !playerId.equals(turnOwnerId)) {
+        if (status != Status.READY || isLeft(playerId) || !isConnected(playerId)
+                || !playerId.equals(turnOwnerId)) {
             throw new IllegalStateException("Only the current player can roll the dice.");
         }
         if (rollOpportunityId == authoritativeRollOpportunityId
@@ -501,6 +502,13 @@ public class OnlineMatchRoom {
         authoritativeDiceValue = diceValue;
         touch();
         return diceValue;
+    }
+
+    public void advanceRollOpportunity(int nextRollOpportunityId) {
+        authoritativeRollOpportunityId = Math.max(0, nextRollOpportunityId - 1);
+        authoritativeRollPlayerId = null;
+        authoritativeDiceValue = null;
+        touch();
     }
 
     public boolean matchesAuthoritativeRoll(UUID playerId, int rollOpportunityId, int diceValue) {

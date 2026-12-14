@@ -9,4 +9,7 @@ import java.util.UUID;
 public interface OnlineMatchStateEventRepository extends JpaRepository<OnlineMatchStateEvent, UUID> {
     List<OnlineMatchStateEvent> findByRoomIdAndRevisionGreaterThanOrderByRevisionAsc(
             String roomId, long revision);
+
+    List<OnlineMatchStateEvent> findByRoomIdAndRevisionLessThanEqualOrderByRevisionDesc(
+            String roomId, long revision);
 }

@@ -49,7 +49,7 @@ class LobbyHeaderBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final compact = MediaQuery.sizeOf(context).width < 430;
+    final compact = MediaQuery.sizeOf(context).width < 480;
     final isAssetAvatar = avatarUrl != null &&
         (avatarUrl!.startsWith('assets/') || avatarUrl!.endsWith('.webp'));
     final isNetworkAvatar = avatarUrl != null && avatarUrl!.startsWith('http');
@@ -68,7 +68,7 @@ class LobbyHeaderBar extends StatelessWidget {
 
     return Container(
       padding: EdgeInsets.symmetric(
-        horizontal: compact ? 2 : 8,
+        horizontal: compact ? 0 : 8,
         vertical: compact ? 0 : 6,
       ),
       decoration: BoxDecoration(
@@ -88,7 +88,7 @@ class LobbyHeaderBar extends StatelessWidget {
         bottom: false,
         child: LayoutBuilder(
           builder: (context, constraints) {
-            final feedbackBelow = constraints.maxWidth < 350;
+            final feedbackBelow = constraints.maxWidth < 360;
             return Column(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -183,7 +183,7 @@ class LobbyHeaderBar extends StatelessWidget {
                             ),
                           ),
                         ),
-                        SizedBox(width: compact ? 2 : 4),
+                        SizedBox(width: compact ? 0 : 4),
                         SizedBox(
                           key: const ValueKey('lobby-settings-action'),
                           width: 44,
@@ -197,7 +197,7 @@ class LobbyHeaderBar extends StatelessWidget {
                             ),
                           ),
                         ),
-                        SizedBox(width: compact ? 2 : 4),
+                        SizedBox(width: compact ? 0 : 4),
                         SizedBox(
                           key: const ValueKey('lobby-inbox-action'),
                           width: 44,
@@ -264,7 +264,7 @@ class LobbyHeaderBar extends StatelessWidget {
                     ),
 
                     if (!feedbackBelow) ...[
-                      SizedBox(width: compact ? 2 : 4),
+                      SizedBox(width: compact ? 0 : 4),
                       feedbackShortcut,
                     ],
 
@@ -285,7 +285,7 @@ class LobbyHeaderBar extends StatelessWidget {
                           compact: compact,
                         ),
 
-                        SizedBox(width: compact ? 2 : 5),
+                        SizedBox(width: compact ? 0 : 5),
 
                         // Diamond Counter Pill
                         _LobbyCurrencyPill(
@@ -326,7 +326,7 @@ class LobbyHeaderBar extends StatelessWidget {
               borderRadius: BorderRadius.circular(9),
               child: Container(
                 height: compact ? 26 : 30,
-                padding: EdgeInsets.symmetric(horizontal: compact ? 4 : 9),
+                padding: EdgeInsets.symmetric(horizontal: compact ? 0 : 9),
                 decoration: BoxDecoration(
                   gradient: const LinearGradient(
                     colors: [Color(0xFFFFE15A), Color(0xFFFFA52B)],
@@ -344,8 +344,8 @@ class LobbyHeaderBar extends StatelessWidget {
                   children: [
                     Icon(Icons.chat_bubble_rounded,
                         color: const Color(0xFF17213C),
-                        size: compact ? 11 : 13),
-                    SizedBox(width: compact ? 2 : 4),
+                        size: compact ? 10 : 13),
+                    SizedBox(width: compact ? 1 : 4),
                     Text(
                       'FEEDBACK',
                       style: GoogleFonts.poppins(

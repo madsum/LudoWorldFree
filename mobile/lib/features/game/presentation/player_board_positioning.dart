@@ -1,5 +1,6 @@
 import '../domain/models/game_state.dart';
 import '../domain/models/player_model.dart';
+import '../domain/player_display_colors.dart';
 
 /// Maps logical players to device-local visual seats without changing game state.
 class PlayerBoardPositioning {
@@ -31,7 +32,7 @@ class PlayerBoardPositioning {
     final local = identifiedLocal ??
         gameState.players.where((player) => !player.isBot).firstOrNull ??
         gameState.players.firstOrNull;
-    final turns = local == null ? 0 : (3 - local.color.index) % 4;
+    final turns = PlayerDisplayColorMapping.quarterTurnsForLocalPlayer(local);
     final corners = List<PlayerModel?>.filled(4, null);
     if (gameState.players.length == 2 &&
         local != null &&

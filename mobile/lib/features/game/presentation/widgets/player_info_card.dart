@@ -18,6 +18,7 @@ class PlayerInfoCard extends StatefulWidget {
   final bool twoPlayerLayout;
   final bool compact;
   final bool showRollArrow;
+  final Color rollArrowColor;
   final bool rollArrowPointsUp;
   final bool showPlayerDot;
   final VoidCallback? onBuddyRequest;
@@ -32,6 +33,7 @@ class PlayerInfoCard extends StatefulWidget {
     this.twoPlayerLayout = false,
     this.compact = false,
     this.showRollArrow = false,
+    this.rollArrowColor = const Color(0xFF35F26B),
     this.rollArrowPointsUp = false,
     this.showPlayerDot = false,
     this.onBuddyRequest,
@@ -454,11 +456,13 @@ class _PlayerInfoCardState extends State<PlayerInfoCard>
                             widget.rollArrowPointsUp
                                 ? Icons.arrow_upward_rounded
                                 : Icons.arrow_downward_rounded,
-                            color: Colors.white,
+                            color: widget.rollArrowColor,
                             size: 38,
-                            shadows: const [
-                              Shadow(color: Colors.white, blurRadius: 12),
-                              Shadow(color: Colors.white70, blurRadius: 5),
+                            shadows: [
+                              Shadow(
+                                  color: widget.rollArrowColor, blurRadius: 12),
+                              Shadow(
+                                  color: widget.rollArrowColor, blurRadius: 5),
                             ],
                           ),
                         ),

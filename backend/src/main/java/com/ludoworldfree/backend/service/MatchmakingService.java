@@ -77,7 +77,8 @@ public class MatchmakingService {
         }
 
         public boolean allPlayersConnected() {
-            return !playerIds.isEmpty() && connectedPlayerIds.containsAll(playerIds);
+            return !playerIds.isEmpty() && playerIds.stream()
+                    .allMatch(id -> connectedPlayerIds.contains(id) || leftPlayerIds.contains(id));
         }
 
         public UUID opponentOf(UUID playerId) {
@@ -86,7 +87,8 @@ public class MatchmakingService {
         }
 
         public boolean allOtherPlayersConnected(UUID playerId) {
-            return playerIds.stream().filter(id -> !id.equals(playerId)).allMatch(connectedPlayerIds::contains);
+            return playerIds.stream().filter(id -> !id.equals(playerId))
+                    .allMatch(id -> connectedPlayerIds.contains(id) || leftPlayerIds.contains(id));
         }
     }
 
@@ -748,12 +750,17 @@ public class MatchmakingService {
         // pawns in the client view, and advances the turn when they owned it.
         if (room.getPlayerCount() == 4 && room.getLatestStateJson() != null) {
             try {
+                JsonNode previous = objectMapper.readTree(room.getLatestStateJson());
+                boolean leavingCurrentTurn = leavingPlayerId.equals(activePlayerId(previous));
                 String stateJson = createFourPlayerExitState(
-                        objectMapper.readTree(room.getLatestStateJson()), leavingPlayerId);
+                        previous, leavingPlayerId);
                 if (stateJson != null) {
                     JsonNode next = objectMapper.readTree(stateJson);
                     UUID nextTurnOwner = activePlayerId(next);
                     room.markLeft(leavingPlayerId);
+                    if (leavingCurrentTurn && !next.path("isGameOver").asBoolean()) {
+                        room.advanceRollOpportunity(next.path("rollOpportunityId").asInt());
+                    }
                     room.recordState(leavingPlayerId, nextTurnOwner, stateJson);
                     stateEventRepository.save(new OnlineMatchStateEvent(
                             roomId, room.getStateRevision(), leavingPlayerId, stateJson));
@@ -868,7 +875,7 @@ public class MatchmakingService {
         int lastActiveIndex = -1;
         for (int index = 0; index < players.size(); index++) {
             JsonNode player = players.get(index);
-            if (!player.path("isEliminated").asBoolean() && !allPawnsFinished(player)) {
+            if (!player.path("isEliminated").asBoolean()) {
                 remaining++;
                 lastActiveIndex = index;
             }
@@ -901,6 +908,9 @@ public class MatchmakingService {
         next.put("turnTimerPaused", false);
         if (gameOver) {
             next.put("turnPhase", "turnEnded");
+            next.putNull("diceValue");
+            next.putArray("movablePawns");
+            next.put("consecutiveSixes", 0);
             next.put("turnTimerRemainingMilliseconds", 0);
         } else if (currentPlayerLeft) {
             next.put("turnPhase", "rollDice");
@@ -1011,19 +1021,23 @@ public class MatchmakingService {
         Set<UUID> roomPlayerIds = Set.copyOf(room.getPlayerIds());
         boolean validForfeit = isValidOnlineForfeit(
                 room, senderId, nextTurnOwnerId, stateJson);
+        boolean validThreeSixRollback = isValidThreeSixRollback(
+                room, senderId, nextTurnOwnerId, stateJson);
         if (room.getStatus() != OnlineMatchRoom.Status.READY
+                || room.isLeft(senderId)
                 || !roomPlayerIds.equals(statePlayerIds)
-                || (!senderId.equals(room.getTurnOwnerId()) && !validForfeit)
+                || (!senderId.equals(room.getTurnOwnerId())
+                    && !validForfeit && !validThreeSixRollback)
                 || !roomPlayerIds.contains(nextTurnOwnerId)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "This player cannot submit the current game state.");
         }
-        if (!validForfeit && !isDiceRolling && diceValue != null
+        if (!validForfeit && !validThreeSixRollback && !isDiceRolling && diceValue != null
                 && !room.matchesAuthoritativeRoll(senderId, rollOpportunityId, diceValue)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "The submitted dice result was not issued by the server.");
         }
-        if (!validForfeit) {
+        if (!validForfeit && !validThreeSixRollback) {
             validatePawnTransition(room, senderId, nextTurnOwnerId, diceValue,
                     rollOpportunityId, isDiceRolling, stateJson);
         }
@@ -1083,6 +1097,76 @@ public class MatchmakingService {
             Map<String, Integer> after = pawnPositions(next);
             return before.size() == room.getPlayerCount() * 4
                     && before.equals(after);
+        } catch (Exception exception) {
+            return false;
+        }
+    }
+
+    private boolean isValidThreeSixRollback(OnlineMatchRoom room, UUID senderId,
+                                            UUID nextTurnOwnerId, String stateJson) {
+        try {
+            if (room.getLatestStateJson() == null) return false;
+            JsonNode previous = objectMapper.readTree(room.getLatestStateJson());
+            JsonNode next = objectMapper.readTree(stateJson);
+            int thirdRollOpportunity = room.getAuthoritativeRollOpportunityId();
+            if (!senderId.equals(room.getTurnOwnerId())
+                    || !senderId.equals(activePlayerId(previous))
+                    || !senderId.equals(nextTurnOwnerId)
+                    || !senderId.equals(activePlayerId(next))
+                    || !room.getGameMode().equals(
+                        next.path("gameMode").asText("CLASSIC"))
+                    || previous.path("consecutiveSixes").asInt() != 2
+                    || next.path("consecutiveSixes").asInt() != 0
+                    || previous.path("rollOpportunityId").asInt(-1)
+                        != thirdRollOpportunity
+                    || next.path("rollOpportunityId").asInt(-1)
+                        != thirdRollOpportunity + 1
+                    || !"rollDice".equals(next.path("turnPhase").asText())
+                    || next.path("isDiceRolling").asBoolean()
+                    || !next.path("diceValue").isNull()
+                    || next.path("isGameOver").asBoolean()
+                    || !room.matchesAuthoritativeRoll(
+                        senderId, thirdRollOpportunity, 6)) {
+                return false;
+            }
+
+            Map<String, Integer> rolledBackPositions = pawnPositions(next);
+            if (rolledBackPositions.size() != room.getPlayerCount() * 4) return false;
+            Set<String> playerIds = new java.util.HashSet<>();
+            Map<String, Boolean> eliminatedPlayers = new java.util.HashMap<>();
+            for (JsonNode player : next.path("players")) {
+                String playerId = player.path("id").asText();
+                playerIds.add(playerId);
+                eliminatedPlayers.put(playerId, player.path("isEliminated").asBoolean());
+            }
+            if (!playerIds.equals(room.getPlayerIds().stream()
+                    .map(UUID::toString).collect(java.util.stream.Collectors.toSet()))) {
+                return false;
+            }
+
+            int firstRollOpportunity = thirdRollOpportunity - 2;
+            for (OnlineMatchStateEvent event : stateEventRepository
+                    .findByRoomIdAndRevisionLessThanEqualOrderByRevisionDesc(
+                        room.getRoomId(), room.getStateRevision())) {
+                JsonNode checkpoint = objectMapper.readTree(event.getStateJson());
+                if (!senderId.equals(activePlayerId(checkpoint))
+                        || checkpoint.path("rollOpportunityId").asInt(-1)
+                            != firstRollOpportunity
+                        || checkpoint.path("consecutiveSixes").asInt() != 0
+                        || checkpoint.path("isGameOver").asBoolean()
+                        || !"rollDice".equals(checkpoint.path("turnPhase").asText())
+                        || !rolledBackPositions.equals(pawnPositions(checkpoint))) {
+                    continue;
+                }
+                Map<String, Boolean> checkpointEliminations = new java.util.HashMap<>();
+                for (JsonNode player : checkpoint.path("players")) {
+                    checkpointEliminations.put(
+                            player.path("id").asText(),
+                            player.path("isEliminated").asBoolean());
+                }
+                if (eliminatedPlayers.equals(checkpointEliminations)) return true;
+            }
+            return false;
         } catch (Exception exception) {
             return false;
         }

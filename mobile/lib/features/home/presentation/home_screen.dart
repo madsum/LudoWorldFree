@@ -1737,8 +1737,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                   onTap: () async {
                     Navigator.of(context).pop();
                     await ref.read(authControllerProvider.notifier).signOut();
-                    if (context.mounted) {
-                      context.go('/login');
+                    if (homeContext.mounted) {
+                      homeContext.go('/login');
                     }
                   },
                 ),

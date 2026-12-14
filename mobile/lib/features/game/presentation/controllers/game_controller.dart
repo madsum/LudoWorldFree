@@ -346,7 +346,6 @@ class GameNotifier extends StateNotifier<GameState> {
     if (consecutive6 == 3) {
       final snapshot = _sixSequenceSnapshot;
       _sixSequenceSnapshot = null;
-      final currentPlayerId = state.currentPlayer.id;
       final missedTurnsByPlayerId = {
         for (final player in state.players) player.id: player.missedTurns,
       };
@@ -361,11 +360,10 @@ class GameNotifier extends StateNotifier<GameState> {
         gameMode: state.gameMode,
         localPlayerId: _onlineLocalPlayerId,
         currentTurnIndex: snapshot?.currentTurnIndex ?? state.currentTurnIndex,
-        diceValue: diceResult,
-        lastRolledDiceValue: diceResult,
+        diceValue: null,
+        lastRolledDiceValue: snapshot?.lastRolledDiceValue,
         playerDiceValues: Map<String, int>.unmodifiable({
-          ...state.playerDiceValues,
-          currentPlayerId: diceResult,
+          ...(snapshot?.playerDiceValues ?? state.playerDiceValues),
         }),
         consecutiveSixes: 0,
         isDiceRolling: false,
@@ -381,10 +379,9 @@ class GameNotifier extends StateNotifier<GameState> {
         turnTimerRemainingMilliseconds: _activeTurnDuration.inMilliseconds,
         statusMessage: 'Three 6s! Moves reverted. Roll again.',
       );
-      // Three consecutive sixes forfeit the turn after rolling back the
-      // sequence's moves. Starting another roll opportunity here leaves the
-      // opponent waiting indefinitely in online games.
-      _nextTurn();
+      // The third six voids this whole sequence but leaves this player's turn
+      // open for a fresh roll opportunity.
+      _beginRollOpportunity();
       return;
     }
 
@@ -932,9 +929,7 @@ class GameNotifier extends StateNotifier<GameState> {
     );
     final remainingIndices = <int>[
       for (var index = 0; index < updatedPlayers.length; index++)
-        if (!updatedPlayers[index].isEliminated &&
-            !updatedPlayers[index].hasAllPawnsHome)
-          index,
+        if (!updatedPlayers[index].isEliminated) index,
     ];
     final winnerIds = List<String>.from(state.winnerIds);
     final isGameOver = remainingIndices.length <= 1;
@@ -971,10 +966,10 @@ class GameNotifier extends StateNotifier<GameState> {
       turnPhase: isGameOver || wasCurrentPlayer
           ? (isGameOver ? GameTurnPhase.turnEnded : GameTurnPhase.rollDice)
           : state.turnPhase,
-      clearDiceValue: wasCurrentPlayer && !isGameOver,
-      movablePawns: wasCurrentPlayer ? const [] : state.movablePawns,
-      isDiceRolling: wasCurrentPlayer ? false : state.isDiceRolling,
-      consecutiveSixes: wasCurrentPlayer ? 0 : state.consecutiveSixes,
+      clearDiceValue: wasCurrentPlayer || isGameOver,
+      movablePawns: endsCurrentTurn ? const [] : state.movablePawns,
+      isDiceRolling: endsCurrentTurn ? false : state.isDiceRolling,
+      consecutiveSixes: endsCurrentTurn ? 0 : state.consecutiveSixes,
       turnTimerPaused: endsCurrentTurn ? false : state.turnTimerPaused,
       turnTimerRemainingMilliseconds: endsCurrentTurn
           ? (isGameOver ? 0 : _activeTurnDuration.inMilliseconds)

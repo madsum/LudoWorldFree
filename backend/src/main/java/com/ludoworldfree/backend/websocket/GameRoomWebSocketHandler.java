@@ -801,11 +801,39 @@ public class GameRoomWebSocketHandler extends TextWebSocketHandler {
             }
         }
         if (currentConnection) {
-            RoomSnapshot snapshot = matchmakingService.disconnectPlayer(roomId, playerId);
+            RoomSnapshot beforeDisconnect = matchmakingService.getRoomSnapshot(roomId);
+            boolean activeFourPlayerGame = beforeDisconnect != null
+                    && beforeDisconnect.playerIds().size() == 4
+                    && beforeDisconnect.latestStateJson() != null;
+            RoomSnapshot snapshot;
+            if (activeFourPlayerGame) {
+                // In an active four-player game, a dropped connection is a
+                // departure. Eliminate the player now so the turn cannot
+                // remain on them until their dice timer expires.
+                snapshot = matchmakingService.forfeitPlayerLeaving(roomId, playerId);
+            } else {
+                snapshot = matchmakingService.disconnectPlayer(roomId, playerId);
+            }
+            if (snapshot != null && activeFourPlayerGame
+                    && snapshot.latestStateJson() != null) {
+                LocalRoom room = localRooms.get(roomId);
+                if (room != null) {
+                    publishGameStateToLocal(room, playerId,
+                            snapshot.stateRevision(), snapshot.latestStateJson());
+                } else {
+                    realtimeEvents.publish(Map.of(
+                            "route", "game_room",
+                            "kind", "state",
+                            "roomId", roomId,
+                            "playerId", playerId.toString(),
+                            "revision", snapshot.stateRevision(),
+                            "stateJson", snapshot.latestStateJson()));
+                }
+            }
             if (snapshot != null && snapshot.playerIds().size() == 4
                     && snapshot.latestStateJson() != null) {
                 Map<String, Object> event = Map.of(
-                        "type", "player_disconnected",
+                        "type", "player_left",
                         "roomId", roomId,
                         "playerId", playerId.toString(),
                         "reason", "connection_lost",

@@ -63,6 +63,7 @@ class OnlineChatButton extends StatelessWidget {
         color: Colors.transparent,
         child: InkWell(
           onTap: onPressed,
+          borderRadius: BorderRadius.circular(14),
           child: CustomPaint(
             size: size,
             painter: _ChatBubbleButtonPainter(),
@@ -74,7 +75,11 @@ class OnlineChatButton extends StatelessWidget {
                 child: Icon(
                   Icons.more_horiz_rounded,
                   size: compact ? 26 : 35,
-                  color: Colors.black,
+                  color: Colors.white,
+                  shadows: const [
+                    Shadow(color: Color(0xFF064B9C), blurRadius: 7),
+                    Shadow(color: Color(0xCCFFD45A), blurRadius: 4),
+                  ],
                 ),
               ),
             ),
@@ -154,7 +159,7 @@ class OnlineChatMessageBubble extends StatelessWidget {
             alignment: Alignment.centerRight,
             child: CustomPaint(
               size: Size(width, height),
-              painter: _ChatBubbleButtonPainter(),
+              painter: const _ChatBubbleButtonPainter(glossy: false),
               child: SizedBox(
                 width: width,
                 height: height,
@@ -187,6 +192,10 @@ class OnlineChatMessageBubble extends StatelessWidget {
 }
 
 class _ChatBubbleButtonPainter extends CustomPainter {
+  const _ChatBubbleButtonPainter({this.glossy = true});
+
+  final bool glossy;
+
   @override
   void paint(Canvas canvas, Size size) {
     final tailHeight = size.height > 60 ? 14.0 : 13.0;
@@ -207,19 +216,61 @@ class _ChatBubbleButtonPainter extends CustomPainter {
       ..lineTo(2, radius + 2)
       ..quadraticBezierTo(2, 2, radius + 2, 2)
       ..close();
-    canvas.drawPath(path, Paint()..color = Colors.white);
+    canvas.drawShadow(path, const Color(0x99000000), 5, true);
+    if (glossy) {
+      canvas.drawPath(
+        path,
+        Paint()
+          ..shader = const LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              Color(0xFF8BF2FF),
+              Color(0xFF27B6F4),
+              Color(0xFF0877D5),
+              Color(0xFF0750A4),
+            ],
+            stops: [0, 0.25, 0.7, 1],
+          ).createShader(Offset.zero & size),
+      );
+      canvas.save();
+      canvas.clipPath(path);
+      canvas.drawRect(
+        Rect.fromLTWH(0, 0, size.width, bodyBottom * 0.54),
+        Paint()
+          ..shader = const LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [Color(0x77FFFFFF), Color(0x00FFFFFF)],
+          ).createShader(Offset.zero & size),
+      );
+      canvas.restore();
+    } else {
+      canvas.drawPath(path, Paint()..color = Colors.white);
+    }
     canvas.drawPath(
       path,
       Paint()
-        ..color = Colors.black
+        ..color = glossy ? const Color(0xFF064580) : Colors.black
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 3
+        ..strokeWidth = glossy ? 2.2 : 3
         ..strokeJoin = StrokeJoin.round,
     );
+    if (glossy) {
+      canvas.drawPath(
+        path,
+        Paint()
+          ..color = const Color(0xFFFFE58A)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.1
+          ..strokeJoin = StrokeJoin.round,
+      );
+    }
   }
 
   @override
-  bool shouldRepaint(covariant _ChatBubbleButtonPainter oldDelegate) => false;
+  bool shouldRepaint(covariant _ChatBubbleButtonPainter oldDelegate) =>
+      glossy != oldDelegate.glossy;
 }
 
 class OnlineChatSheet extends StatefulWidget {

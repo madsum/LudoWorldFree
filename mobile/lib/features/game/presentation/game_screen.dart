@@ -265,7 +265,12 @@ class _GameScreenState extends ConsumerState<GameScreen>
               setState(
                   () => _disconnectedOnlinePlayerIds.add(disconnectedPlayerId));
             }
-            if (message['type'] != 'player_left') {
+            if (message['type'] == 'player_left') {
+              // Apply the exit immediately as a local fallback. The server
+              // state update normally arrives first; forfeitPlayer is
+              // idempotent when that authoritative update already landed.
+              gameNotifier.forfeitPlayer(disconnectedPlayerId);
+            } else {
               _scheduleDisconnectedOpponentForfeit(
                 disconnectedPlayerId,
                 gameNotifier,
@@ -1283,7 +1288,8 @@ class _GameScreenState extends ConsumerState<GameScreen>
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          if (topLeftPlayer != null)
+                          if (topLeftPlayer != null &&
+                              !topLeftPlayer.isEliminated)
                             _chatAttachedToPlayerCard(
                               playerId: topLeftPlayer.id,
                               indicatorsAboveCard: true,
@@ -1302,7 +1308,8 @@ class _GameScreenState extends ConsumerState<GameScreen>
                                     _buddyTutorialKeyFor(topLeftPlayer.id),
                               ),
                             ),
-                          if (topRightPlayer != null)
+                          if (topRightPlayer != null &&
+                              !topRightPlayer.isEliminated)
                             _chatAttachedToPlayerCard(
                               playerId: topRightPlayer.id,
                               indicatorsAboveCard: true,
@@ -1401,6 +1408,11 @@ class _GameScreenState extends ConsumerState<GameScreen>
                                             GameTurnPhase.rollDice &&
                                         gameState.isTurnActiveForPlayer(
                                             twoPlayerDisplayOrder[0].id),
+                                    rollArrowColor: gameNotifier.isOnlineMode &&
+                                            twoPlayerDisplayOrder[0].id !=
+                                                localPlayerId
+                                        ? Colors.white
+                                        : const Color(0xFF35F26B),
                                     rollArrowPointsUp: false,
                                     onBuddyRequest: _buddyRequestFor(
                                         twoPlayerDisplayOrder[0].id),
@@ -1438,6 +1450,11 @@ class _GameScreenState extends ConsumerState<GameScreen>
                                         gameState.isTurnActiveForPlayer(
                                           twoPlayerDisplayOrder[1].id,
                                         ),
+                                    rollArrowColor: gameNotifier.isOnlineMode &&
+                                            twoPlayerDisplayOrder[1].id !=
+                                                localPlayerId
+                                        ? Colors.white
+                                        : const Color(0xFF35F26B),
                                     onBuddyRequest: _buddyRequestFor(
                                       twoPlayerDisplayOrder[1].id,
                                     ),
@@ -1454,46 +1471,50 @@ class _GameScreenState extends ConsumerState<GameScreen>
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
                               if (bottomLeftPlayer != null)
-                                _chatAttachedToPlayerCard(
-                                  playerId: bottomLeftPlayer.id,
-                                  showChatButton: true,
-                                  indicatorsAboveCard: true,
-                                  onBuddyRequest:
-                                      _buddyRequestFor(bottomLeftPlayer.id),
-                                  card: PlayerInfoCard(
-                                    player: bottomLeftPlayer,
-                                    gameState: gameState,
-                                    isCurrentTurn: gameState.currentPlayer.id ==
-                                        bottomLeftPlayer.id,
-                                    onRoll: () => gameNotifier.rollDice(),
-                                    compact: true,
+                                if (!bottomLeftPlayer.isEliminated)
+                                  _chatAttachedToPlayerCard(
+                                    playerId: bottomLeftPlayer.id,
+                                    showChatButton: true,
+                                    indicatorsAboveCard: true,
                                     onBuddyRequest:
                                         _buddyRequestFor(bottomLeftPlayer.id),
-                                    buddyRequestTutorialKey:
-                                        _buddyTutorialKeyFor(
-                                            bottomLeftPlayer.id),
+                                    card: PlayerInfoCard(
+                                      player: bottomLeftPlayer,
+                                      gameState: gameState,
+                                      isCurrentTurn:
+                                          gameState.currentPlayer.id ==
+                                              bottomLeftPlayer.id,
+                                      onRoll: () => gameNotifier.rollDice(),
+                                      compact: true,
+                                      onBuddyRequest:
+                                          _buddyRequestFor(bottomLeftPlayer.id),
+                                      buddyRequestTutorialKey:
+                                          _buddyTutorialKeyFor(
+                                              bottomLeftPlayer.id),
+                                    ),
                                   ),
-                                ),
                               if (bottomRightPlayer != null)
-                                _chatAttachedToPlayerCard(
-                                  playerId: bottomRightPlayer.id,
-                                  indicatorsAboveCard: true,
-                                  onBuddyRequest:
-                                      _buddyRequestFor(bottomRightPlayer.id),
-                                  card: PlayerInfoCard(
-                                    player: bottomRightPlayer,
-                                    gameState: gameState,
-                                    isCurrentTurn: gameState.currentPlayer.id ==
-                                        bottomRightPlayer.id,
-                                    onRoll: () => gameNotifier.rollDice(),
-                                    compact: true,
+                                if (!bottomRightPlayer.isEliminated)
+                                  _chatAttachedToPlayerCard(
+                                    playerId: bottomRightPlayer.id,
+                                    indicatorsAboveCard: true,
                                     onBuddyRequest:
                                         _buddyRequestFor(bottomRightPlayer.id),
-                                    buddyRequestTutorialKey:
-                                        _buddyTutorialKeyFor(
-                                            bottomRightPlayer.id),
+                                    card: PlayerInfoCard(
+                                      player: bottomRightPlayer,
+                                      gameState: gameState,
+                                      isCurrentTurn:
+                                          gameState.currentPlayer.id ==
+                                              bottomRightPlayer.id,
+                                      onRoll: () => gameNotifier.rollDice(),
+                                      compact: true,
+                                      onBuddyRequest: _buddyRequestFor(
+                                          bottomRightPlayer.id),
+                                      buddyRequestTutorialKey:
+                                          _buddyTutorialKeyFor(
+                                              bottomRightPlayer.id),
+                                    ),
                                   ),
-                                ),
                             ],
                           ),
                   ),
@@ -1642,9 +1663,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
     ];
     final availableSteps = isOnlineTwoPlayer
         ? allSteps
-        : allSteps
-            .where((step) => step.target.currentContext != null)
-            .toList();
+        : allSteps.where((step) => step.target.currentContext != null).toList();
     if (availableSteps.isEmpty) {
       gameNotifier.resumeTurnTimer();
       return;
@@ -1876,12 +1895,91 @@ class _GameScreenState extends ConsumerState<GameScreen>
     VoidCallback? onBuddyRequest,
   }) {
     final gameNotifier = ref.read(gameControllerProvider.notifier);
-    if (!gameNotifier.isOnlineMode || gameNotifier.currentState.isGameOver) {
+    if (gameNotifier.currentState.isGameOver) {
       return card;
     }
 
     final isTyping = _typingPlayerId == playerId;
     final hasRecentMessage = _latestChatMessage?.playerId == playerId;
+    final isOnlineMode = gameNotifier.isOnlineMode;
+    if (gameNotifier.currentState.players.length == 4) {
+      final gameState = gameNotifier.currentState;
+      final isTurnActive = showTurnArrow &&
+          gameState.turnPhase == GameTurnPhase.rollDice &&
+          gameState.isTurnActiveForPlayer(playerId);
+      final indicatorWidth = math.min(
+        210.0,
+        (MediaQuery.sizeOf(context).width - 32) / 2,
+      );
+      final playerCard = KeyedSubtree(
+        key: _playerCardKeys.putIfAbsent(
+          playerId,
+          () => GlobalKey(debugLabel: 'player-card-$playerId'),
+        ),
+        child: onBuddyRequest == null
+            ? card
+            : Listener(
+                behavior: HitTestBehavior.opaque,
+                onPointerDown: (_) => onBuddyRequest(),
+                child: card,
+              ),
+      );
+      final indicators = SizedBox(
+        width: indicatorWidth,
+        height: 44,
+        child: Row(
+          children: [
+            SizedBox(
+              width: 44,
+              child: isTurnActive
+                  ? _TurnRollArrow(
+                      pointsDown: indicatorsAboveCard,
+                      color: isOnlineMode &&
+                              playerId != gameNotifier.onlineLocalPlayerId
+                          ? Colors.white
+                          : const Color(0xFF35F26B),
+                    )
+                  : null,
+            ),
+            if (isOnlineMode &&
+                showChatButton &&
+                gameNotifier.onlineLocalPlayerId != null)
+              KeyedSubtree(
+                key: _tutorialChatKey,
+                child: OnlineChatButton(
+                  compact: true,
+                  onPressed: () => _openOnlineChat(context),
+                ),
+              ),
+            if (isOnlineMode && isTyping)
+              const OnlineChatTypingIndicator(compact: true)
+            else if (isOnlineMode && hasRecentMessage)
+              Expanded(
+                child: IgnorePointer(
+                  child: OnlineChatMessageBubble(
+                    text: _latestChatMessage!.text,
+                    compact: true,
+                  ),
+                ),
+              )
+            else
+              const Spacer(),
+            if (isOnlineMode && playerId != gameNotifier.onlineLocalPlayerId)
+              _emojiReactionButton(playerId),
+          ],
+        ),
+      );
+
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        children: indicatorsAboveCard
+            ? [indicators, playerCard]
+            : [playerCard, indicators],
+      );
+    }
+
+    if (!isOnlineMode) return card;
+
     if (gameNotifier.currentState.players.length == 2) {
       final localPlayerId = gameNotifier.onlineLocalPlayerId;
       final playerCard = KeyedSubtree(
@@ -1939,76 +2037,6 @@ class _GameScreenState extends ConsumerState<GameScreen>
       return Column(
         mainAxisSize: MainAxisSize.min,
         children: [controls, playerCard],
-      );
-    }
-
-    if (gameNotifier.currentState.players.length == 4) {
-      final gameState = gameNotifier.currentState;
-      final isTurnActive = showTurnArrow &&
-          gameState.turnPhase == GameTurnPhase.rollDice &&
-          gameState.isTurnActiveForPlayer(playerId);
-      final indicatorWidth = math.min(
-        210.0,
-        (MediaQuery.sizeOf(context).width - 32) / 2,
-      );
-      final playerCard = KeyedSubtree(
-        key: _playerCardKeys.putIfAbsent(
-          playerId,
-          () => GlobalKey(debugLabel: 'player-card-$playerId'),
-        ),
-        child: onBuddyRequest == null
-            ? card
-            : Listener(
-                behavior: HitTestBehavior.opaque,
-                onPointerDown: (_) => onBuddyRequest(),
-                child: card,
-              ),
-      );
-      final indicators = SizedBox(
-        width: indicatorWidth,
-        height: 44,
-        child: Row(
-          children: [
-            SizedBox(
-              width: 44,
-              child: isTurnActive
-                  ? _TurnRollArrow(
-                      pointsDown: indicatorsAboveCard,
-                    )
-                  : null,
-            ),
-            if (showChatButton && gameNotifier.onlineLocalPlayerId != null)
-              KeyedSubtree(
-                key: _tutorialChatKey,
-                child: OnlineChatButton(
-                  compact: true,
-                  onPressed: () => _openOnlineChat(context),
-                ),
-              ),
-            if (isTyping)
-              const OnlineChatTypingIndicator(compact: true)
-            else if (hasRecentMessage)
-              Expanded(
-                child: IgnorePointer(
-                  child: OnlineChatMessageBubble(
-                    text: _latestChatMessage!.text,
-                    compact: true,
-                  ),
-                ),
-              )
-            else
-              const Spacer(),
-            if (playerId != gameNotifier.onlineLocalPlayerId)
-              _emojiReactionButton(playerId),
-          ],
-        ),
-      );
-
-      return Column(
-        mainAxisSize: MainAxisSize.min,
-        children: indicatorsAboveCard
-            ? [indicators, playerCard]
-            : [playerCard, indicators],
       );
     }
 
@@ -2248,6 +2276,10 @@ class _GameScreenState extends ConsumerState<GameScreen>
 
   void _onStopDiceTimerPressed() {
     final gameNotifier = ref.read(gameControllerProvider.notifier);
+    if (gameNotifier.currentState.turnTimerDisabled) {
+      TopNotice.show(context, 'Dice timer is already off for this game.');
+      return;
+    }
     if (gameNotifier.isOnlineMode) {
       unawaited(_requestDiceTimerStop());
     } else {
@@ -2684,8 +2716,9 @@ class _GameScreenState extends ConsumerState<GameScreen>
 
 class _TurnRollArrow extends StatefulWidget {
   final bool pointsDown;
+  final Color color;
 
-  const _TurnRollArrow({required this.pointsDown});
+  const _TurnRollArrow({required this.pointsDown, required this.color});
 
   @override
   State<_TurnRollArrow> createState() => _TurnRollArrowState();
@@ -2706,7 +2739,7 @@ class _TurnRollArrowState extends State<_TurnRollArrow>
 
   @override
   Widget build(BuildContext context) {
-    const color = Colors.white;
+    final color = widget.color;
     return AnimatedBuilder(
       animation: _pulse,
       builder: (context, child) => Opacity(

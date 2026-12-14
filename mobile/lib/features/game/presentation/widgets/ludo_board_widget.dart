@@ -8,6 +8,7 @@ import '../../domain/models/board_position.dart';
 import '../../domain/models/game_state.dart';
 import '../../domain/models/ludo_color.dart';
 import '../../domain/models/pawn_model.dart';
+import '../../domain/player_display_colors.dart';
 import 'ludo_pawn_icon.dart';
 
 class LudoBoardWidget extends StatefulWidget {
@@ -1028,15 +1029,22 @@ class _LudoBoardPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final tileSize = size.width / 15.0;
-    final displayColors = {
-      for (final player in gameState.players) player.color: player.displayColor,
-    };
-    LudoColor displayColor(LudoColor trackColor) =>
-        displayColors[trackColor] ?? trackColor;
+    final localPlayer = gameState.players
+            .where((player) => player.id == gameState.localPlayerId)
+            .firstOrNull ??
+        gameState.players.where((player) => !player.isBot).firstOrNull ??
+        gameState.players.firstOrNull;
+    LudoColor displayColor(LudoColor trackColor) => localPlayer == null
+        ? trackColor
+        : PlayerDisplayColorMapping.displayColorForLane(
+            localPlayer: localPlayer,
+            laneColor: trackColor,
+          );
     Paint gradientFor(LudoColor trackColor) {
       final color = displayColor(trackColor).color;
       return _createGradient(color, Color.lerp(color, Colors.black, 0.18)!);
     }
+
     final redGradient = gradientFor(LudoColor.red);
     final greenGradient = gradientFor(LudoColor.green);
     final yellowGradient = gradientFor(LudoColor.yellow);
@@ -1053,8 +1061,15 @@ class _LudoBoardPainter extends CustomPainter {
         displayColor(LudoColor.red), tileSize);
     _drawYard(canvas, tileSize * 9, 0, tileSize * 6, LudoColor.green,
         greenGradient, displayColor(LudoColor.green), tileSize);
-    _drawYard(canvas, tileSize * 9, tileSize * 9, tileSize * 6,
-        LudoColor.yellow, yellowGradient, displayColor(LudoColor.yellow), tileSize);
+    _drawYard(
+        canvas,
+        tileSize * 9,
+        tileSize * 9,
+        tileSize * 6,
+        LudoColor.yellow,
+        yellowGradient,
+        displayColor(LudoColor.yellow),
+        tileSize);
     _drawYard(canvas, 0, tileSize * 9, tileSize * 6, LudoColor.blue,
         blueGradient, displayColor(LudoColor.blue), tileSize);
 
@@ -1179,11 +1194,11 @@ class _LudoBoardPainter extends CustomPainter {
       );
 
       final seatBgPaint = Paint()
-      ..color = displayColor.lightColor.withValues(alpha: 0.35);
+        ..color = displayColor.lightColor.withValues(alpha: 0.35);
       canvas.drawCircle(seatCenter, tileSize * 0.38, seatBgPaint);
 
       final seatBorderPaint = Paint()
-      ..color = displayColor.color
+        ..color = displayColor.color
         ..style = PaintingStyle.stroke
         ..strokeWidth = 2.0;
       canvas.drawCircle(seatCenter, tileSize * 0.38, seatBorderPaint);

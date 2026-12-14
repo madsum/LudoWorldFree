@@ -1,8 +1,45 @@
 import 'models/ludo_color.dart';
 import 'models/player_model.dart';
 
+/// Device-local visual mapping anchored to the local player's selected color.
+///
+/// [PlayerModel.color] is the stable logical lane used by game rules and wire
+/// events. [PlayerModel.selectedColor] is the player's lobby choice. A player's
+/// displayed color is derived from their logical lane's clockwise offset from
+/// the local player's lane, so each device can rotate the board independently
+/// while preserving the same player identities and turn state.
+class PlayerDisplayColorMapping {
+  const PlayerDisplayColorMapping._();
+
+  static int quarterTurnsForLocalPlayer(PlayerModel? localPlayer) {
+    if (localPlayer == null) return 0;
+    return (3 - localPlayer.color.index) % LudoColor.values.length;
+  }
+
+  static LudoColor displayColorFor({
+    required PlayerModel localPlayer,
+    required PlayerModel player,
+  }) =>
+      displayColorForLane(
+        localPlayer: localPlayer,
+        laneColor: player.color,
+      );
+
+  /// Maps any logical lane, including lanes with no player in a short match,
+  /// through the complete device-local color rotation.
+  static LudoColor displayColorForLane({
+    required PlayerModel localPlayer,
+    required LudoColor laneColor,
+  }) {
+    final laneOffset =
+        (laneColor.index - localPlayer.color.index) % LudoColor.values.length;
+    return LudoColor.values[(localPlayer.selectedColor.index + laneOffset) %
+        LudoColor.values.length];
+  }
+}
+
 /// Assigns colors for this device's visuals without changing synchronized
-/// selections or the unique board-lane colors used by game rules.
+/// selections, logical lanes, pawn ownership, or game rules.
 List<PlayerModel> assignLocalDisplayColors(
   List<PlayerModel> players, {
   required String? localPlayerId,
@@ -13,51 +50,14 @@ List<PlayerModel> assignLocalDisplayColors(
   if (localIndex < 0) return players;
 
   final localPlayer = players[localIndex];
-  final usedColors = <LudoColor>{localPlayer.selectedColor};
-  final result = List<PlayerModel>.of(players);
-  result[localIndex] = localPlayer.copyWith(
-    displayColor: localPlayer.selectedColor,
-  );
-
-  final quarterTurns = (3 - localPlayer.color.index) % LudoColor.values.length;
-  final remotePlayers = players
-      .where((player) => player.id != localPlayerId)
-      .toList(growable: false)
-    ..sort((first, second) {
-      final firstCorner =
-          (first.color.index + quarterTurns) % LudoColor.values.length;
-      final secondCorner =
-          (second.color.index + quarterTurns) % LudoColor.values.length;
-      final seatOrder = firstCorner.compareTo(secondCorner);
-      return seatOrder != 0 ? seatOrder : first.id.compareTo(second.id);
-    });
-
-  LudoColor nextUnusedColor() {
-    for (var offset = 1; offset <= LudoColor.values.length; offset++) {
-      final candidate = LudoColor.values[
-          (localPlayer.selectedColor.index + offset) % LudoColor.values.length];
-      if (!usedColors.contains(candidate)) return candidate;
-    }
-    return localPlayer.selectedColor;
-  }
-
-  for (final player in remotePlayers) {
-    var displayColor = player.selectedColor;
-    if (usedColors.contains(displayColor)) {
-      if (players.length == 2) {
-        final oppositeColor = LudoColor.values[
-            (localPlayer.selectedColor.index + 2) % LudoColor.values.length];
-        displayColor = usedColors.contains(oppositeColor)
-            ? nextUnusedColor()
-            : oppositeColor;
-      } else {
-        displayColor = nextUnusedColor();
-      }
-    }
-    usedColors.add(displayColor);
-    final playerIndex =
-        result.indexWhere((candidate) => candidate.id == player.id);
-    result[playerIndex] = player.copyWith(displayColor: displayColor);
-  }
-  return result;
+  return players
+      .map(
+        (player) => player.copyWith(
+          displayColor: PlayerDisplayColorMapping.displayColorFor(
+            localPlayer: localPlayer,
+            player: player,
+          ),
+        ),
+      )
+      .toList(growable: false);
 }

@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mobile/features/game/domain/player_display_colors.dart';
+import 'package:mobile/features/game/domain/models/game_state.dart';
 import 'package:mobile/features/game/domain/models/ludo_color.dart';
 import 'package:mobile/features/game/domain/models/player_model.dart';
 import 'package:mobile/features/game/presentation/controllers/game_controller.dart';
@@ -52,6 +53,29 @@ GameNotifier _startClient({
 
 void main() {
   group('online local-player positioning', () {
+    test('the board color mapping covers empty lanes without duplicates', () {
+      for (final selectedColor in LudoColor.values) {
+        final local = PlayerModel.initial(
+          id: 'local',
+          name: 'Local',
+          color: LudoColor.red,
+          selectedColor: selectedColor,
+          isBot: false,
+        );
+        final fullPalette = LudoColor.values
+            .map(
+              (lane) => PlayerDisplayColorMapping.displayColorForLane(
+                localPlayer: local,
+                laneColor: lane,
+              ),
+            )
+            .toList(growable: false);
+
+        expect(fullPalette.toSet(), LudoColor.values.toSet());
+        expect(fullPalette.first, selectedColor);
+      }
+    });
+
     test('both clients preserve the canonical player colors', () {
       final canonicalPlayers = _players(LudoColor.blue, LudoColor.green);
       final playerA = _startClient(
@@ -120,46 +144,143 @@ void main() {
       }
     });
 
-    test('two players selecting red keep local red and show remote orange', () {
-      final selected = _playersWithSelections(
-        [LudoColor.red, LudoColor.red],
-      );
-
-      for (final localId in ['player-a', 'player-b']) {
-        final client = _startClient(
-          localPlayerId: localId,
-          roomPlayers: selected,
+    test('same-color two-player matches keep each local color and seat colors',
+        () {
+      for (final selectedColor in LudoColor.values) {
+        final selected = _playersWithSelections(
+          [selectedColor, selectedColor],
         );
-        addTearDown(client.dispose);
-        final displayed = client.currentState.players;
-        final local = displayed.firstWhere((player) => player.id == localId);
-        final remote = displayed.firstWhere((player) => player.id != localId);
-        expect(local.displayColor, LudoColor.red);
-        expect(local.selectedColor, LudoColor.red);
-        expect(remote.displayColor, LudoColor.yellow);
-        expect(remote.selectedColor, LudoColor.red);
-        expect(remote.displayColor, isNot(local.displayColor));
 
-        final layout = PlayerBoardPositioning.forGame(
-          client.currentState,
-          localPlayerId: client.onlineLocalPlayerId,
-        );
-        expect(layout.playerAtCorner(3)?.id, localId);
-        expect(layout.playerAtCorner(1)?.id, remote.id);
+        for (final localId in ['player-a', 'player-b']) {
+          final client = _startClient(
+            localPlayerId: localId,
+            roomPlayers: selected,
+          );
+          addTearDown(client.dispose);
+          final displayed = client.currentState.players;
+          final local = displayed.firstWhere((player) => player.id == localId);
+          final remote = displayed.firstWhere((player) => player.id != localId);
+          final expectedRemoteColor = LudoColor
+              .values[(selectedColor.index + 2) % LudoColor.values.length];
+          expect(local.displayColor, selectedColor);
+          expect(local.selectedColor, selectedColor);
+          expect(remote.displayColor, expectedRemoteColor);
+          expect(remote.selectedColor, selectedColor);
+          expect(remote.displayColor, isNot(local.displayColor));
+
+          final layout = PlayerBoardPositioning.forGame(
+            client.currentState,
+            localPlayerId: client.onlineLocalPlayerId,
+          );
+          expect(layout.playerAtCorner(3)?.id, localId);
+          expect(layout.playerAtCorner(1)?.id, remote.id);
+        }
       }
     });
 
-    test('two different selections remain distinct', () {
+    test('remote state restores this client’s local seat color mapping', () {
       final selected = _playersWithSelections(
-        [LudoColor.red, LudoColor.blue],
+        [LudoColor.red, LudoColor.red, LudoColor.red, LudoColor.red],
       );
-      final displayed = assignLocalDisplayColors(
-        selected,
+      final sender = _startClient(
         localPlayerId: 'player-a',
+        roomPlayers: selected,
+      );
+      final receiver = _startClient(
+        localPlayerId: 'player-b',
+        roomPlayers: selected,
+      );
+      addTearDown(sender.dispose);
+      addTearDown(receiver.dispose);
+
+      receiver.applyRemoteGameState(
+        sender.toOnlineWireJson(sender.currentState),
+        force: true,
       );
 
-      expect(displayed.map((player) => player.displayColor),
-          [LudoColor.red, LudoColor.blue]);
+      final local = receiver.currentState.players
+          .firstWhere((player) => player.id == 'player-b');
+      expect(local.selectedColor, LudoColor.red);
+      expect(local.displayColor, LudoColor.red);
+      expect(
+        receiver.currentState.players.map((player) => player.displayColor),
+        [LudoColor.blue, LudoColor.red, LudoColor.green, LudoColor.yellow],
+      );
+      final layout = PlayerBoardPositioning.forGame(
+        receiver.currentState,
+        localPlayerId: receiver.onlineLocalPlayerId,
+      );
+      expect(layout.playerAtCorner(3)?.id, 'player-b');
+      expect(layout.playerAtCorner(0)?.displayColor, LudoColor.green);
+      expect(layout.playerAtCorner(1)?.displayColor, LudoColor.yellow);
+      expect(layout.playerAtCorner(2)?.displayColor, LudoColor.blue);
+    });
+
+    test('two-player seat colors are independent of remote selection', () {
+      for (final localColor in LudoColor.values) {
+        for (final remoteColor in LudoColor.values) {
+          final players = _playersWithSelections([localColor, remoteColor]);
+          for (final localIndex in [0, 1]) {
+            final local = players[localIndex];
+            final remote = players[1 - localIndex];
+            final displayed = assignLocalDisplayColors(
+              players,
+              localPlayerId: local.id,
+            );
+            final localDisplay =
+                displayed.firstWhere((player) => player.id == local.id);
+            final remoteDisplay =
+                displayed.firstWhere((player) => player.id == remote.id);
+            final expectedRemoteColor = LudoColor.values[
+                (local.selectedColor.index + 2) % LudoColor.values.length];
+
+            expect(localDisplay.displayColor, local.selectedColor);
+            expect(remoteDisplay.displayColor, expectedRemoteColor);
+            expect(remoteDisplay.selectedColor, remote.selectedColor);
+          }
+        }
+      }
+    });
+
+    test('four-player seat colors rotate from every local selection', () {
+      final selectionCases = [
+        [LudoColor.red, LudoColor.red, LudoColor.red, LudoColor.red],
+        [LudoColor.red, LudoColor.red, LudoColor.green, LudoColor.green],
+        [LudoColor.green, LudoColor.red, LudoColor.red, LudoColor.red],
+        [LudoColor.yellow, LudoColor.blue, LudoColor.green, LudoColor.red],
+      ];
+
+      for (final selections in selectionCases) {
+        final players = _playersWithSelections(selections);
+        for (var localIndex = 0; localIndex < players.length; localIndex++) {
+          final local = players[localIndex];
+          final displayed = assignLocalDisplayColors(
+            players,
+            localPlayerId: local.id,
+          );
+
+          for (var seatIndex = 0; seatIndex < players.length; seatIndex++) {
+            final player = players[seatIndex];
+            final clockwiseSeatOffset =
+                (player.color.index - local.color.index) %
+                    LudoColor.values.length;
+            final expectedColor = LudoColor.values[
+                (local.selectedColor.index + clockwiseSeatOffset) %
+                    LudoColor.values.length];
+            expect(
+              displayed
+                  .firstWhere((candidate) => candidate.id == player.id)
+                  .displayColor,
+              expectedColor,
+            );
+          }
+
+          final layout = PlayerBoardPositioning.forGame(
+            GameState(players: players, localPlayerId: local.id),
+          );
+          expect(layout.playerAtCorner(3)?.id, local.id);
+        }
+      }
     });
 
     test('four players selecting red get unique clockwise remote colors', () {
@@ -208,14 +329,14 @@ void main() {
     test('three duplicate selections get unique display colors', () {
       _expectFourPlayerDisplayColors(
         [LudoColor.green, LudoColor.red, LudoColor.red, LudoColor.red],
-        [LudoColor.green, LudoColor.red, LudoColor.yellow, LudoColor.blue],
+        [LudoColor.green, LudoColor.yellow, LudoColor.blue, LudoColor.red],
       );
     });
 
-    test('four different selections remain unchanged and unique', () {
+    test('four different selections remain unique in their assigned seats', () {
       _expectFourPlayerDisplayColors(
         [LudoColor.yellow, LudoColor.blue, LudoColor.green, LudoColor.red],
-        [LudoColor.yellow, LudoColor.blue, LudoColor.green, LudoColor.red],
+        [LudoColor.yellow, LudoColor.blue, LudoColor.red, LudoColor.green],
       );
     });
   });
