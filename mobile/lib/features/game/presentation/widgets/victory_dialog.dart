@@ -12,6 +12,7 @@ import 'ludo_pawn_icon.dart';
 
 class VictoryDialog extends StatelessWidget {
   final GameState gameState;
+  final String? localPlayerId;
   final VoidCallback onPlayAgain;
   final VoidCallback onExitToLobby;
   final bool replayPending;
@@ -20,6 +21,7 @@ class VictoryDialog extends StatelessWidget {
   const VictoryDialog({
     super.key,
     required this.gameState,
+    this.localPlayerId,
     required this.onPlayAgain,
     required this.onExitToLobby,
     this.replayPending = false,
@@ -32,6 +34,8 @@ class VictoryDialog extends StatelessWidget {
       (player) => gameState.winnerIds.contains(player.id),
       orElse: () => gameState.players.first,
     );
+    final localPlayerWon =
+        localPlayerId == null || gameState.winnerIds.contains(localPlayerId);
 
     final rankedPlayers = gameState.players.toList()
       ..sort((a, b) {
@@ -62,6 +66,7 @@ class VictoryDialog extends StatelessWidget {
                 child: _buildResultsScrollPanel(
                   context,
                   winner: winner,
+                  localPlayerWon: localPlayerWon,
                   rankedPlayers: rankedPlayers,
                 ),
               ),
@@ -75,6 +80,7 @@ class VictoryDialog extends StatelessWidget {
   Widget _buildResultsScrollPanel(
     BuildContext context, {
     required PlayerModel winner,
+    required bool localPlayerWon,
     required List<PlayerModel> rankedPlayers,
   }) {
     return Column(
@@ -154,13 +160,15 @@ class VictoryDialog extends StatelessWidget {
             ],
           ),
           child: Text(
-            'Congratulations! ${winner.name}',
+            localPlayerWon
+                ? 'Congratulations! ${winner.name}'
+                : 'You have lost the game.\nBest of luck for the next game!',
             textAlign: TextAlign.center,
-            maxLines: 1,
+            maxLines: localPlayerWon ? 1 : 2,
             overflow: TextOverflow.ellipsis,
             style: GoogleFonts.poppins(
               color: Colors.black87,
-              fontSize: 16,
+              fontSize: localPlayerWon ? 16 : 14,
               fontWeight: FontWeight.w900,
               letterSpacing: 0.8,
               shadows: const [Shadow(color: Colors.white, blurRadius: 3)],

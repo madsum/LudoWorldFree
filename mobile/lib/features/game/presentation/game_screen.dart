@@ -49,6 +49,7 @@ class GameScreen extends ConsumerStatefulWidget {
 class _GameScreenState extends ConsumerState<GameScreen>
     with WidgetsBindingObserver {
   bool _hasTriggeredGameOverAd = false;
+  bool _hasPlayedGameResultSound = false;
   bool _firstKillResultDialogShowing = false;
   bool _readyToShowVictoryDialog = false;
   StreamSubscription<Map<String, dynamic>>? _onlineSubscription;
@@ -574,6 +575,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
       setState(() {
         _rematchPending = false;
         _hasTriggeredGameOverAd = false;
+        _hasPlayedGameResultSound = false;
         _readyToShowVictoryDialog = false;
       });
       _restartingForRematch = true;
@@ -1061,7 +1063,6 @@ class _GameScreenState extends ConsumerState<GameScreen>
     }
     final request = _pendingBuddyRequests.removeAt(0);
     _buddyRequestDialogShowing = true;
-    gameNotifier.pauseTurnTimer();
     bool? accepted;
     try {
       accepted = await showDialog<bool>(
@@ -1071,9 +1072,6 @@ class _GameScreenState extends ConsumerState<GameScreen>
       );
     } finally {
       _buddyRequestDialogShowing = false;
-      if (mounted && !gameNotifier.currentState.isGameOver) {
-        gameNotifier.resumeTurnTimer();
-      }
     }
     if (!mounted) return;
     if (accepted == true) {
@@ -1133,6 +1131,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
             ? 'Your opponent captured a pawn first. You lost the game.'
             : '${winner?.name ?? 'A player'} captured a pawn and won the game.';
 
+    _playGameResultSound(gameState);
     bool? confirmed;
     try {
       confirmed = await showDialog<bool>(
@@ -1187,6 +1186,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
       await interstitialAdService.showInterstitialAd(
         onAdClosed: () {
           if (mounted) {
+            _playGameResultSound(ref.read(gameControllerProvider));
             setState(() {
               _readyToShowVictoryDialog = true;
             });
@@ -1194,6 +1194,20 @@ class _GameScreenState extends ConsumerState<GameScreen>
         },
       );
     });
+  }
+
+  void _playGameResultSound(GameState gameState) {
+    if (_hasPlayedGameResultSound) return;
+    _hasPlayedGameResultSound = true;
+    final localPlayerId = ref
+            .read(gameControllerProvider.notifier)
+            .onlineLocalPlayerId ??
+        gameState.localPlayerId;
+    final localPlayerWon = localPlayerId == null ||
+        gameState.winnerIds.contains(localPlayerId);
+    ref.read(gameAudioServiceProvider).playEffect(
+          localPlayerWon ? 'audio/game-win.wav' : 'audio/game-loss.wav',
+        );
   }
 
   Future<void> _refreshWalletAfterWin() async {
@@ -1544,6 +1558,8 @@ class _GameScreenState extends ConsumerState<GameScreen>
                       ),
                       VictoryDialog(
                         gameState: gameState,
+                        localPlayerId: gameNotifier.onlineLocalPlayerId ??
+                            gameState.localPlayerId,
                         replayPending: _rematchPending,
                         replayPendingLabel: _rematchPlayerCount > 0
                             ? 'WAITING ($_rematchAcceptedCount/$_rematchPlayerCount)'
@@ -1618,7 +1634,6 @@ class _GameScreenState extends ConsumerState<GameScreen>
         ? await storage.hasCompletedOnlineTwoPlayerControlTutorial()
         : await storage.hasCompletedGameControlTutorial();
     if (alreadyCompleted || !mounted) return;
-    gameNotifier.pauseTurnTimer();
     await Future<void>.delayed(const Duration(milliseconds: 350));
     if (!mounted) return;
 
@@ -1664,10 +1679,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
     final availableSteps = isOnlineTwoPlayer
         ? allSteps
         : allSteps.where((step) => step.target.currentContext != null).toList();
-    if (availableSteps.isEmpty) {
-      gameNotifier.resumeTurnTimer();
-      return;
-    }
+    if (availableSteps.isEmpty) return;
     setState(() {
       _gameTutorialSteps = availableSteps;
       _gameTutorialStepIndex = 0;
@@ -1695,7 +1707,6 @@ class _GameScreenState extends ConsumerState<GameScreen>
       _gameTutorialSteps = const [];
       _gameTutorialStepIndex = 0;
     });
-    ref.read(gameControllerProvider.notifier).resumeTurnTimer();
   }
 
   Widget _buildBackButtonRow(

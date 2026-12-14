@@ -14,6 +14,8 @@ import 'core/storage/secure_storage_service.dart';
 import 'core/theme/app_theme.dart';
 import 'core/utils/top_notice.dart';
 import 'features/auth/presentation/controllers/auth_controller.dart';
+import 'features/game/domain/models/game_state.dart';
+import 'features/game/presentation/controllers/game_controller.dart';
 import 'routes/app_router.dart';
 
 void main() async {
@@ -284,7 +286,51 @@ class _LudoWorldFreeAppState extends ConsumerState<LudoWorldFreeApp>
       theme: AppTheme.darkTheme,
       darkTheme: AppTheme.darkTheme,
       themeMode: ThemeMode.dark,
-      builder: (context, child) => child ?? const SizedBox.shrink(),
+      builder: (context, child) => Consumer(
+        builder: (context, ref, _) {
+          final gameState = ref.watch(gameControllerProvider);
+          final isGameRoute =
+              router.routeInformationProvider.value.uri.path == '/game';
+          final canRoll = isGameRoute &&
+              gameState.players.isNotEmpty &&
+              gameState.isLocalPlayerTurn &&
+              !gameState.isCurrentPlayerBot &&
+              !gameState.currentPlayer.isEliminated &&
+              gameState.turnPhase == GameTurnPhase.rollDice &&
+              !gameState.turnTimerPaused &&
+              !gameState.isGameOver;
+
+          return Stack(
+            fit: StackFit.expand,
+            children: [
+              child ?? const SizedBox.shrink(),
+              ValueListenableBuilder<int>(
+                valueListenable: gameOverlayRouteObserver.popupRouteCount,
+                builder: (context, popupRouteCount, _) {
+                  if (!canRoll || popupRouteCount == 0) {
+                    return const SizedBox.shrink();
+                  }
+                  return Positioned(
+                    top: MediaQuery.paddingOf(context).top + 12,
+                    right: 12,
+                    child: Material(
+                      elevation: 8,
+                      borderRadius: BorderRadius.circular(24),
+                      child: FilledButton.icon(
+                        onPressed: () => ref
+                            .read(gameControllerProvider.notifier)
+                            .rollDice(),
+                        icon: const Icon(Icons.casino_rounded),
+                        label: const Text('Roll now'),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ],
+          );
+        },
+      ),
       routerConfig: router,
     );
   }
