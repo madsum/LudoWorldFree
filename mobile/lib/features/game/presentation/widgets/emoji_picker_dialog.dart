@@ -246,72 +246,29 @@ class _EmojiTile extends StatelessWidget {
           borderRadius: BorderRadius.circular(13),
           child: Ink(
             decoration: BoxDecoration(
-              gradient: const RadialGradient(
-                center: Alignment(-0.35, -0.72),
-                radius: 1.45,
+              gradient: const LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
                 colors: [
-                  Color(0xFF8AE8FF),
-                  Color(0xFF39AFFF),
-                  Color(0xFF1378E4),
-                  Color(0xFF0753B1),
+                  Color(0xFF0751B8),
+                  Color(0xFF06377F),
+                  Color(0xFF05275F),
                 ],
               ),
               borderRadius: BorderRadius.circular(13),
-              border: Border.all(color: const Color(0xFFFFDF76), width: 2),
-              boxShadow: const [
-                BoxShadow(
-                  color: Color(0xAA000000),
-                  blurRadius: 6,
-                  offset: Offset(0, 3),
-                ),
-                BoxShadow(
-                  color: Color(0x8876D5FF),
-                  blurRadius: 16,
-                  spreadRadius: 2,
-                ),
-                BoxShadow(
-                  color: Color(0x66FFD45A),
-                  blurRadius: 8,
-                ),
-              ],
+              border: Border.all(color: const Color(0xFFFFD84D), width: 2),
             ),
-            child: Stack(
-              alignment: Alignment.center,
-              children: [
-                Positioned(
-                  top: 9,
-                  left: 11,
-                  child: IgnorePointer(
-                    child: Container(
-                      width: 34,
-                      height: 10,
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.42),
-                        borderRadius: BorderRadius.circular(8),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.white.withValues(alpha: 0.38),
-                            blurRadius: 10,
-                          ),
-                        ],
+            child: Center(
+              child: emoji == 'mjolnir'
+                  ? const MjolnirIcon(size: 52)
+                  : Text(
+                      emoji,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        fontSize: 52,
+                        height: 1,
                       ),
                     ),
-                  ),
-                ),
-                if (emoji == 'mjolnir')
-                  const MjolnirIcon(size: 44)
-                else
-                  Text(
-                    emoji,
-                    style: const TextStyle(
-                      fontSize: 41,
-                      shadows: [
-                        Shadow(color: Color(0xDDFFFFFF), blurRadius: 10),
-                        Shadow(color: Color(0xAAFFD54F), blurRadius: 16),
-                      ],
-                    ),
-                  ),
-              ],
             ),
           ),
         ),
