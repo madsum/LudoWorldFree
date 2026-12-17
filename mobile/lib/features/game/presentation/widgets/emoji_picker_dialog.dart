@@ -59,30 +59,29 @@ class _EmojiPickerDialogState extends State<EmojiPickerDialog> {
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
             colors: [
-              Color(0xFF218DF4),
-              Color(0xFF1465D7),
-              Color(0xFF1049AA),
-              Color(0xFF102F78),
+              Color(0xFF102454),
+              Color(0xFF091536),
+              Color(0xFF050C21),
+              Color(0xFF030714),
             ],
           ),
           borderRadius: BorderRadius.circular(22),
-          border: Border.all(color: const Color(0xFFFFD45A), width: 2),
+          border: Border.all(color: const Color(0xFFFFD84D), width: 2.2),
           boxShadow: const [
             BoxShadow(
-              color: Color(0x99000000),
+              color: Color(0xCC000000),
               blurRadius: 28,
-              spreadRadius: 3,
-              offset: Offset(0, 8),
+              spreadRadius: 4,
+              offset: Offset(0, 10),
             ),
             BoxShadow(
-              color: Color(0x8872C9FF),
-              blurRadius: 24,
-              spreadRadius: 2,
-            ),
-            BoxShadow(
-              color: Color(0x66FFD45A),
-              blurRadius: 12,
+              color: Color(0x553BA7FF),
+              blurRadius: 22,
               spreadRadius: 1,
+            ),
+            BoxShadow(
+              color: Color(0x55FFD84D),
+              blurRadius: 14,
             ),
           ],
         ),
@@ -91,38 +90,70 @@ class _EmojiPickerDialogState extends State<EmojiPickerDialog> {
           children: [
             Container(
               width: double.infinity,
-              padding: const EdgeInsets.symmetric(vertical: 7),
               decoration: BoxDecoration(
                 gradient: const LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
                   colors: [
-                    Color(0xFFFFA23A),
-                    Color(0xFFFF542D),
-                    Color(0xFFE20E32),
+                    Color(0xFFFFA938),
+                    Color(0xFFFF5528),
+                    Color(0xFFD60D2E),
                   ],
                 ),
                 borderRadius: BorderRadius.circular(24),
-                border: Border.all(color: const Color(0xFFFFB55A), width: 2),
+                border: Border.all(color: const Color(0xFFFFDC73), width: 2),
                 boxShadow: const [
-                  BoxShadow(color: Color(0x88FFB53D), blurRadius: 15),
+                  BoxShadow(color: Color(0x77FFB53D), blurRadius: 14),
                   BoxShadow(
-                    color: Colors.black45,
+                    color: Color(0xAA000000),
                     blurRadius: 8,
                     offset: Offset(0, 4),
                   ),
                 ],
               ),
-              child: Text(
-                category,
-                textAlign: TextAlign.center,
-                style: GoogleFonts.poppins(
-                  color: Colors.white,
-                  fontSize: 23,
-                  fontWeight: FontWeight.w800,
-                  shadows: const [
-                    Shadow(color: Color(0xAA7D1700), blurRadius: 4),
-                    Shadow(color: Color(0x88FFFFFF), blurRadius: 1),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(22),
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    Positioned(
+                      top: 0,
+                      left: 0,
+                      right: 0,
+                      height: 18,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [
+                              Colors.white.withValues(alpha: 0.34),
+                              Colors.transparent,
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                          vertical: 7, horizontal: 12),
+                      child: Text(
+                        category,
+                        textAlign: TextAlign.center,
+                        style: GoogleFonts.poppins(
+                          color: Colors.white,
+                          fontSize: 22,
+                          fontWeight: FontWeight.w800,
+                          shadows: const [
+                            Shadow(
+                              color: Color(0xCC5E0900),
+                              blurRadius: 4,
+                              offset: Offset(0, 2),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -161,7 +192,7 @@ class _EmojiPickerDialogState extends State<EmojiPickerDialog> {
                     '${_categoryIndex + 1} / ${EmojiPickerDialog.categories.length}',
                     textAlign: TextAlign.center,
                     style: GoogleFonts.poppins(
-                      color: Colors.white,
+                      color: const Color(0xFFFFE57F),
                       fontSize: 13,
                       fontWeight: FontWeight.w700,
                     ),
@@ -180,13 +211,13 @@ class _EmojiPickerDialogState extends State<EmojiPickerDialog> {
             TextButton.icon(
               onPressed: () => Navigator.of(context).pop(),
               style: TextButton.styleFrom(
-                backgroundColor: const Color(0xFF0875D9),
+                backgroundColor: const Color(0xFF0A2E72),
                 foregroundColor: Colors.white,
                 padding:
                     const EdgeInsets.symmetric(horizontal: 24, vertical: 10),
-                side: const BorderSide(color: Color(0xFFFFD45A), width: 1.5),
+                side: const BorderSide(color: Color(0xFFFFD84D), width: 1.8),
                 shape: const StadiumBorder(),
-                shadowColor: const Color(0xFF66CFFF),
+                shadowColor: const Color(0xFF3CA8FF),
                 elevation: 8,
               ),
               icon: const Icon(Icons.close_rounded, size: 18),
@@ -197,7 +228,11 @@ class _EmojiPickerDialogState extends State<EmojiPickerDialog> {
                   fontWeight: FontWeight.w800,
                   letterSpacing: 1.5,
                   shadows: const [
-                    Shadow(color: Color(0xCC064B9C), blurRadius: 5),
+                    Shadow(
+                      color: Color(0xCC000000),
+                      blurRadius: 4,
+                      offset: Offset(0, 1),
+                    ),
                   ],
                 ),
               ),
@@ -217,6 +252,7 @@ class _EmojiPickerDialogState extends State<EmojiPickerDialog> {
         onPressed: enabled ? onPressed : null,
         style: TextButton.styleFrom(
           foregroundColor: Colors.white,
+          disabledForegroundColor: Colors.white30,
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
           shape: const StadiumBorder(),
         ),
@@ -232,6 +268,65 @@ class _EmojiPickerDialogState extends State<EmojiPickerDialog> {
       );
 }
 
+/// Renders an emoji at 100% opacity with boosted contrast/saturation and crisp
+/// dark edge separation so it stays vivid and sharp rather than washed-out.
+class ShinyEmoji extends StatelessWidget {
+  const ShinyEmoji({
+    super.key,
+    required this.emoji,
+    required this.size,
+    this.extraShadows = const <Shadow>[],
+  });
+
+  final String emoji;
+  final double size;
+  final List<Shadow> extraShadows;
+
+  // Saturation 1.22 (Rec.709) + contrast 1.12 + slight black-point anchor (-10)
+  // keeps dark outlines deep while making bright colors pop crisply.
+  static const List<double> _vividColorMatrix = <double>[
+    1.3140, -0.1762, -0.0178, 0, -10,
+    -0.0524, 1.1902, -0.0178, 0, -10,
+    -0.0524, -0.1762, 1.3486, 0, -10,
+    0, 0, 0, 1, 0,
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    if (emoji == 'mjolnir') {
+      return MjolnirIcon(size: size);
+    }
+    return ColorFiltered(
+      colorFilter: const ColorFilter.matrix(_vividColorMatrix),
+      child: Text(
+        emoji,
+        textAlign: TextAlign.center,
+        textScaler: TextScaler.noScaling,
+        style: TextStyle(
+          // Explicit opaque white prevents inheriting ThemeData.bodyMedium's
+          // Colors.white60 alpha, which otherwise washes out color emojis.
+          color: const Color(0xFFFFFFFF),
+          fontSize: size,
+          height: 1.0,
+          shadows: [
+            const Shadow(
+              color: Color(0xEB000000),
+              blurRadius: 4,
+              offset: Offset(0, 2),
+            ),
+            const Shadow(
+              color: Color(0x99000000),
+              blurRadius: 1,
+              offset: Offset(0, 1),
+            ),
+            ...extraShadows,
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _EmojiTile extends StatelessWidget {
   const _EmojiTile({required this.emoji, required this.onTap});
 
@@ -239,36 +334,121 @@ class _EmojiTile extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(13),
+  Widget build(BuildContext context) => Container(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(14),
+          boxShadow: const [
+            BoxShadow(
+              color: Color(0xAA000000),
+              blurRadius: 6,
+              offset: Offset(0, 3),
+            ),
+            BoxShadow(
+              color: Color(0x38FFD84D),
+              blurRadius: 7,
+            ),
+          ],
+        ),
+        child: Material(
+          color: Colors.transparent,
+          borderRadius: BorderRadius.circular(14),
+          clipBehavior: Clip.antiAlias,
           child: Ink(
             decoration: BoxDecoration(
               gradient: const LinearGradient(
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
                 colors: [
-                  Color(0xFF0751B8),
-                  Color(0xFF06377F),
-                  Color(0xFF05275F),
+                  Color(0xFF13295C),
+                  Color(0xFF091536),
+                  Color(0xFF04091B),
                 ],
               ),
-              borderRadius: BorderRadius.circular(13),
-              border: Border.all(color: const Color(0xFFFFD84D), width: 2),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: const Color(0xFFFFD952), width: 1.8),
             ),
-            child: Center(
-              child: emoji == 'mjolnir'
-                  ? const MjolnirIcon(size: 52)
-                  : Text(
-                      emoji,
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        fontSize: 52,
-                        height: 1,
+            child: InkWell(
+              onTap: onTap,
+              splashColor: const Color(0x44FFD952),
+              highlightColor: const Color(0x22FFFFFF),
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final emojiSize = (constraints.biggest.shortestSide * 0.72)
+                      .clamp(34.0, 56.0);
+                  return Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      const IgnorePointer(
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: RadialGradient(
+                              center: Alignment(0, 0.05),
+                              radius: 0.74,
+                              colors: [
+                                Color(0x42267BFF),
+                                Color(0x141546A6),
+                                Color(0x0004091B),
+                              ],
+                            ),
+                          ),
+                        ),
                       ),
-                    ),
+                      Positioned(
+                        top: 0,
+                        left: 0,
+                        right: 0,
+                        height: 22,
+                        child: IgnorePointer(
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                begin: Alignment.topCenter,
+                                end: Alignment.bottomCenter,
+                                colors: [
+                                  Colors.white.withValues(alpha: 0.24),
+                                  Colors.white.withValues(alpha: 0.05),
+                                  Colors.transparent,
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      Positioned(
+                        top: 0,
+                        left: 6,
+                        right: 6,
+                        height: 1.2,
+                        child: IgnorePointer(
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                colors: [
+                                  Colors.transparent,
+                                  Colors.white.withValues(alpha: 0.72),
+                                  Colors.transparent,
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      Center(
+                        child: Padding(
+                          padding: const EdgeInsets.all(4),
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: ShinyEmoji(
+                              emoji: emoji,
+                              size: emojiSize,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  );
+                },
+              ),
             ),
           ),
         ),

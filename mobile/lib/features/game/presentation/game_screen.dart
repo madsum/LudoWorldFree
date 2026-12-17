@@ -2866,19 +2866,15 @@ class _EmojiFlightAnimationState extends State<_EmojiFlightAnimation>
                           scale: scale,
                           child: widget.emoji == 'mjolnir'
                               ? const MjolnirIcon(size: 68)
-                              : Text(
-                                  widget.emoji,
-                                  style: const TextStyle(
-                                    fontSize: 56,
-                                    shadows: [
-                                      Shadow(
-                                        color: Color(0xFFFFD54F),
-                                        blurRadius: 20,
-                                      ),
-                                      Shadow(
-                                          color: Colors.black87, blurRadius: 8),
-                                    ],
-                                  ),
+                              : ShinyEmoji(
+                                  emoji: widget.emoji,
+                                  size: 58,
+                                  extraShadows: const [
+                                    Shadow(
+                                      color: Color(0x88FFD54F),
+                                      blurRadius: 8,
+                                    ),
+                                  ],
                                 ),
                         ),
                       ),
