@@ -65,11 +65,11 @@ class _GameScreenState extends ConsumerState<GameScreen>
   String? _typingPlayerId;
   Timer? _typingIndicatorTimer;
   Timer? _bellAlertTimer;
+  DateTime? _appWentInactiveAt;
   Timer? _bellAlertCooldownTimer;
   Timer? _stopTimerRequestTimeoutTimer;
   DateTime? _bellAlertAllowedAt;
   bool _bellAlertSelectionShowing = false;
-  Timer? _opponentDisconnectTimer;
   Timer? _buddyRequestPollTimer;
   bool _buddyRequestPollInFlight = false;
   bool _buddyRequestDialogShowing = false;
@@ -179,11 +179,20 @@ class _GameScreenState extends ConsumerState<GameScreen>
         } else if (message['type'] == 'emoji_reaction' &&
             message['playerId'] is String &&
             message['emoji'] is String &&
-            message['targetPlayerId'] == gameNotifier.onlineLocalPlayerId) {
+            message['targetPlayerId'] is String) {
           final senderId = message['playerId'] as String;
+          final targetPlayerId = message['targetPlayerId'] as String;
           final localId = gameNotifier.onlineLocalPlayerId;
-          if (localId != null && senderId != localId) {
-            _playEmojiFlight(senderId, localId, message['emoji'] as String);
+          final players = gameNotifier.currentState.players;
+          if (localId != null &&
+              senderId != localId &&
+              players.any((player) => player.id == senderId) &&
+              players.any((player) => player.id == targetPlayerId)) {
+            _playEmojiFlight(
+              senderId,
+              targetPlayerId,
+              message['emoji'] as String,
+            );
           }
         } else if (message['type'] == 'chat_typing' &&
             message['playerId'] is String &&
@@ -256,10 +265,12 @@ class _GameScreenState extends ConsumerState<GameScreen>
           if (message['type'] != 'player_left') {
             gameNotifier.pauseTurnTimer();
           }
-          final disconnectedPlayerId = _resolveDisconnectedPlayerId(
-            message['playerId']?.toString(),
-            gameNotifier,
-          );
+          final disconnectedPlayerId = message['type'] == 'connection_lost'
+              ? null
+              : _resolveDisconnectedPlayerId(
+                  message['playerId']?.toString(),
+                  gameNotifier,
+                );
           if (disconnectedPlayerId != null &&
               disconnectedPlayerId != gameNotifier.onlineLocalPlayerId) {
             if (mounted) {
@@ -271,12 +282,6 @@ class _GameScreenState extends ConsumerState<GameScreen>
               // state update normally arrives first; forfeitPlayer is
               // idempotent when that authoritative update already landed.
               gameNotifier.forfeitPlayer(disconnectedPlayerId);
-            } else {
-              _scheduleDisconnectedOpponentForfeit(
-                disconnectedPlayerId,
-                gameNotifier,
-                webSocketService,
-              );
             }
           }
           if (!mounted) return;
@@ -285,7 +290,6 @@ class _GameScreenState extends ConsumerState<GameScreen>
             message['playerId']?.toString(),
             gameNotifier,
           );
-          _opponentDisconnectTimer?.cancel();
           if (mounted && restoredPlayerId != null) {
             setState(
                 () => _disconnectedOnlinePlayerIds.remove(restoredPlayerId));
@@ -597,10 +601,35 @@ class _GameScreenState extends ConsumerState<GameScreen>
   void didChangeAppLifecycleState(AppLifecycleState lifecycleState) {
     final gameNotifier = ref.read(gameControllerProvider.notifier);
     if (lifecycleState == AppLifecycleState.resumed) {
+      final inactiveAt = _appWentInactiveAt;
+      _appWentInactiveAt = null;
+      if (inactiveAt != null &&
+          DateTime.now().difference(inactiveAt) >=
+              const Duration(seconds: 15)) {
+        _remindLocalPlayerToPlayFast();
+      }
       gameNotifier.resumeTurnTimer();
     } else {
+      _appWentInactiveAt ??= DateTime.now();
       gameNotifier.pauseTurnTimer();
     }
+  }
+
+  void _remindLocalPlayerToPlayFast() {
+    final gameState = ref.read(gameControllerProvider);
+    final gameNotifier = ref.read(gameControllerProvider.notifier);
+    final turnIndex = gameState.currentTurnIndex;
+    if (!gameNotifier.isOnlineMode ||
+        !gameState.turnTimerDisabled ||
+        gameState.isGameOver ||
+        turnIndex < 0 ||
+        turnIndex >= gameState.players.length ||
+        gameState.players[turnIndex].id != gameNotifier.onlineLocalPlayerId) {
+      return;
+    }
+    _playBellAlertSound();
+    unawaited(_vibrateForBellAlert());
+    _showBellAlertText(gameState.players[turnIndex].color);
   }
 
   @override
@@ -613,7 +642,6 @@ class _GameScreenState extends ConsumerState<GameScreen>
     _bellAlertTimer?.cancel();
     _bellAlertCooldownTimer?.cancel();
     _stopTimerRequestTimeoutTimer?.cancel();
-    _opponentDisconnectTimer?.cancel();
     unawaited(ref.read(gameAudioServiceProvider).stopAllAudio());
     _chatMessages.dispose();
     for (final entry in _emojiFlights.toList()) {
@@ -641,11 +669,12 @@ class _GameScreenState extends ConsumerState<GameScreen>
     final gameState = ref.read(gameControllerProvider);
     final senderId = message['senderPlayerId']?.toString();
     final targetId = message['targetPlayerId']?.toString();
+    final automatic = message['automatic'] == true;
     final localPlayerId =
         ref.read(gameControllerProvider.notifier).onlineLocalPlayerId;
     final sender = gameState.players.where((player) => player.id == senderId);
     final target = gameState.players.where((player) => player.id == targetId);
-    if (sender.isEmpty ||
+    if ((!automatic && sender.isEmpty) ||
         target.isEmpty ||
         targetId != localPlayerId ||
         !mounted) {
@@ -779,24 +808,6 @@ class _GameScreenState extends ConsumerState<GameScreen>
         .where((player) => player.id != gameNotifier.onlineLocalPlayerId)
         .map((player) => player.id)
         .firstOrNull;
-  }
-
-  void _scheduleDisconnectedOpponentForfeit(
-    String disconnectedPlayerId,
-    GameNotifier gameNotifier,
-    WebSocketService webSocketService,
-  ) {
-    if (gameNotifier.currentState.players.length != 2) return;
-    _opponentDisconnectTimer?.cancel();
-    _opponentDisconnectTimer = Timer(const Duration(seconds: 30), () {
-      if (!mounted ||
-          !_disconnectedOnlinePlayerIds.contains(disconnectedPlayerId)) {
-        return;
-      }
-      if (gameNotifier.forfeitDisconnectedOpponent(disconnectedPlayerId)) {
-        webSocketService.forfeitDisconnectedOpponent(disconnectedPlayerId);
-      }
-    });
   }
 
   Future<void> _cancelOnlineMatch(String playerId) async {
@@ -1937,46 +1948,49 @@ class _GameScreenState extends ConsumerState<GameScreen>
       );
       final indicators = SizedBox(
         width: indicatorWidth,
-        height: 44,
-        child: Row(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            SizedBox(
-              width: 44,
-              child: isTurnActive
-                  ? _TurnRollArrow(
-                      pointsDown: indicatorsAboveCard,
-                      color: isOnlineMode &&
-                              playerId != gameNotifier.onlineLocalPlayerId
-                          ? Colors.white
-                          : const Color(0xFF35F26B),
-                    )
-                  : null,
+            Row(
+              children: [
+                SizedBox(
+                  width: 44,
+                  child: isTurnActive
+                      ? _TurnRollArrow(
+                          pointsDown: indicatorsAboveCard,
+                          color: isOnlineMode &&
+                                  playerId != gameNotifier.onlineLocalPlayerId
+                              ? Colors.white
+                              : const Color(0xFF35F26B),
+                        )
+                      : null,
+                ),
+                if (isOnlineMode &&
+                    showChatButton &&
+                    gameNotifier.onlineLocalPlayerId != null)
+                  KeyedSubtree(
+                    key: _tutorialChatKey,
+                    child: OnlineChatButton(
+                      compact: true,
+                      onPressed: () => _openOnlineChat(context),
+                    ),
+                  ),
+                if (isOnlineMode && isTyping)
+                  const OnlineChatTypingIndicator(compact: true)
+                else
+                  const Spacer(),
+                if (isOnlineMode &&
+                    playerId != gameNotifier.onlineLocalPlayerId)
+                  _emojiReactionButton(playerId),
+              ],
             ),
-            if (isOnlineMode &&
-                showChatButton &&
-                gameNotifier.onlineLocalPlayerId != null)
-              KeyedSubtree(
-                key: _tutorialChatKey,
-                child: OnlineChatButton(
+            if (isOnlineMode && hasRecentMessage)
+              IgnorePointer(
+                child: OnlineChatMessageBubble(
+                  text: _latestChatMessage!.text,
                   compact: true,
-                  onPressed: () => _openOnlineChat(context),
                 ),
               ),
-            if (isOnlineMode && isTyping)
-              const OnlineChatTypingIndicator(compact: true)
-            else if (isOnlineMode && hasRecentMessage)
-              Expanded(
-                child: IgnorePointer(
-                  child: OnlineChatMessageBubble(
-                    text: _latestChatMessage!.text,
-                    compact: true,
-                  ),
-                ),
-              )
-            else
-              const Spacer(),
-            if (isOnlineMode && playerId != gameNotifier.onlineLocalPlayerId)
-              _emojiReactionButton(playerId),
           ],
         ),
       );
@@ -2010,8 +2024,8 @@ class _GameScreenState extends ConsumerState<GameScreen>
           _typingPlayerId != localPlayerId &&
           showChatButton;
       final showRecentChat = _latestChatMessage != null && showChatButton;
-      final controls = SizedBox(
-        height: showRecentChat ? 62 : 46,
+      final controls = ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 46),
         child: Row(
           mainAxisAlignment:
               showChatButton ? MainAxisAlignment.start : MainAxisAlignment.end,
@@ -2027,16 +2041,6 @@ class _GameScreenState extends ConsumerState<GameScreen>
               if (showOpponentTyping) ...[
                 const SizedBox(width: 4),
                 const OnlineChatTypingIndicator(compact: true),
-              ] else if (showRecentChat) ...[
-                const SizedBox(width: 2),
-                Expanded(
-                  child: IgnorePointer(
-                    child: OnlineChatMessageBubble(
-                      text: _latestChatMessage!.text,
-                      compact: true,
-                    ),
-                  ),
-                ),
               ],
             ],
             if (!showChatButton && playerId != localPlayerId)
@@ -2047,7 +2051,17 @@ class _GameScreenState extends ConsumerState<GameScreen>
 
       return Column(
         mainAxisSize: MainAxisSize.min,
-        children: [controls, playerCard],
+        children: [
+          controls,
+          if (showRecentChat)
+            IgnorePointer(
+              child: OnlineChatMessageBubble(
+                text: _latestChatMessage!.text,
+                compact: true,
+              ),
+            ),
+          playerCard,
+        ],
       );
     }
 

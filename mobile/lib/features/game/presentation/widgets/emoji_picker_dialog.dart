@@ -2,32 +2,22 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import 'mjolnir_icon.dart';
+import 'unicode_emoji_data.dart';
 
-class EmojiPickerDialog extends StatelessWidget {
+class EmojiPickerDialog extends StatefulWidget {
   const EmojiPickerDialog({super.key});
 
-  static const emojis = <String>[
-    '😀',
-    '😂',
-    '😎',
-    '😡',
-    '😭',
-    '👑',
-    '💣',
-    '🎲',
-    '👍',
-    '🌵',
-    '🤔',
-    '😮',
-    '❤️',
-    '😘',
-    '💋',
-    '🔪',
-    'mjolnir',
-    '🎉',
-    '🥳',
-    '😴',
-    '👏',
+  static const categories = <String>[
+    'Smileys & Emotion',
+    'Symbols',
+    'Flags',
+    'People & Body',
+    'Animals & Nature',
+    'Food & Drink',
+    'Travel & Places',
+    'Activities',
+    'Objects',
+    'Component',
   ];
 
   static Future<String?> show(BuildContext context) => showDialog<String>(
@@ -36,8 +26,27 @@ class EmojiPickerDialog extends StatelessWidget {
       );
 
   @override
+  State<EmojiPickerDialog> createState() => _EmojiPickerDialogState();
+}
+
+class _EmojiPickerDialogState extends State<EmojiPickerDialog> {
+  int _categoryIndex = 0;
+
+  void _showPreviousCategory() {
+    if (_categoryIndex == 0) return;
+    setState(() => _categoryIndex--);
+  }
+
+  void _showNextCategory() {
+    if (_categoryIndex >= EmojiPickerDialog.categories.length - 1) return;
+    setState(() => _categoryIndex++);
+  }
+
+  @override
   Widget build(BuildContext context) {
     final screenHeight = MediaQuery.sizeOf(context).height;
+    final category = EmojiPickerDialog.categories[_categoryIndex];
+    final emojis = unicodeEmojiByCategory[category]!;
     return Dialog(
       backgroundColor: Colors.transparent,
       insetPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 24),
@@ -81,7 +90,7 @@ class EmojiPickerDialog extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             Container(
-              width: 220,
+              width: double.infinity,
               padding: const EdgeInsets.symmetric(vertical: 7),
               decoration: BoxDecoration(
                 gradient: const LinearGradient(
@@ -105,7 +114,7 @@ class EmojiPickerDialog extends StatelessWidget {
                 ],
               ),
               child: Text(
-                'Emoji',
+                category,
                 textAlign: TextAlign.center,
                 style: GoogleFonts.poppins(
                   color: Colors.white,
@@ -122,6 +131,7 @@ class EmojiPickerDialog extends StatelessWidget {
             Flexible(
               fit: FlexFit.loose,
               child: GridView.builder(
+                key: ValueKey(category),
                 shrinkWrap: true,
                 physics: const BouncingScrollPhysics(),
                 padding: const EdgeInsets.only(bottom: 4),
@@ -138,6 +148,35 @@ class EmojiPickerDialog extends StatelessWidget {
                 ),
               ),
             ),
+            Row(
+              children: [
+                _categoryButton(
+                  icon: Icons.arrow_back_rounded,
+                  label: 'BACK',
+                  enabled: _categoryIndex > 0,
+                  onPressed: _showPreviousCategory,
+                ),
+                Expanded(
+                  child: Text(
+                    '${_categoryIndex + 1} / ${EmojiPickerDialog.categories.length}',
+                    textAlign: TextAlign.center,
+                    style: GoogleFonts.poppins(
+                      color: Colors.white,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                _categoryButton(
+                  icon: Icons.arrow_forward_rounded,
+                  label: 'NEXT',
+                  enabled:
+                      _categoryIndex < EmojiPickerDialog.categories.length - 1,
+                  onPressed: _showNextCategory,
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
             TextButton.icon(
               onPressed: () => Navigator.of(context).pop(),
               style: TextButton.styleFrom(
@@ -168,6 +207,29 @@ class EmojiPickerDialog extends StatelessWidget {
       ),
     );
   }
+
+  Widget _categoryButton({
+    required IconData icon,
+    required String label,
+    required bool enabled,
+    required VoidCallback onPressed,
+  }) => TextButton.icon(
+        onPressed: enabled ? onPressed : null,
+        style: TextButton.styleFrom(
+          foregroundColor: Colors.white,
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+          shape: const StadiumBorder(),
+        ),
+        icon: Icon(icon, size: 18),
+        label: Text(
+          label,
+          style: GoogleFonts.poppins(
+            fontSize: 11,
+            fontWeight: FontWeight.w800,
+            letterSpacing: .5,
+          ),
+        ),
+      );
 }
 
 class _EmojiTile extends StatelessWidget {

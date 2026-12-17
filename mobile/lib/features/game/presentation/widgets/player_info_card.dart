@@ -350,88 +350,11 @@ class _PlayerInfoCardState extends State<PlayerInfoCard>
                             ),
                             const SizedBox(height: 3),
 
-                            // Line 3: avatar, die, capture counts, and missed rolls.
-                            Row(
-                              crossAxisAlignment: CrossAxisAlignment.center,
-                              children: [
-                                // Profile Avatar Box
-                                CustomPaint(
-                                  foregroundPainter: timerVisible
-                                      ? _TurnTimerBorderPainter(
-                                          1 - _turnCountdown.value,
-                                        )
-                                      : null,
-                                  child: Container(
-                                    width: widget.compact ? 38 : 42,
-                                    height: widget.compact ? 34 : 38,
-                                    decoration: BoxDecoration(
-                                      color: AppColors.bgCard,
-                                      borderRadius: BorderRadius.circular(7),
-                                      border: Border.all(
-                                        color: avatarBorderColor,
-                                        width: 1.5,
-                                      ),
-                                    ),
-                                    clipBehavior: Clip.antiAlias,
-                                    child: _buildAvatar(),
-                                  ),
-                                ),
-                                const SizedBox(width: 4),
-
-                                // Player Die
-                                _PlayerDie(
-                                  value: widget.isCurrentTurn
-                                      ? widget.gameState.lastRolledDiceValue ??
-                                          widget.gameState.diceValue ??
-                                          widget.gameState.playerDiceValues[
-                                              widget.player.id]
-                                      : widget.gameState
-                                          .playerDiceValues[widget.player.id],
-                                  isRolling: isRolling,
-                                  isActive: widget.isCurrentTurn &&
-                                      widget.gameState.turnPhase ==
-                                          GameTurnPhase.rollDice &&
-                                      !widget.player.isEliminated &&
-                                      !widget.gameState.isGameOver,
-                                  canRoll: canRoll,
-                                  playerColor: widget.player.displayColor,
-                                  size: widget.compact ? 24 : 28,
-                                  onTap: widget.onRoll,
-                                ),
-
-                                // Opponent Killed Pawns Stats in the Same Line
-                                if (_opponentPlayers.isNotEmpty) ...[
-                                  const SizedBox(width: 4),
-                                  Expanded(
-                                    child: SingleChildScrollView(
-                                      scrollDirection: Axis.horizontal,
-                                      physics: const BouncingScrollPhysics(),
-                                      child: Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          for (var index = 0;
-                                              index < _opponentPlayers.length;
-                                              index++) ...[
-                                            if (index > 0)
-                                              const SizedBox(width: 3),
-                                            _OpponentKillStat(
-                                              color: _opponentPlayers[index]
-                                                  .displayColor,
-                                              count: widget.player.killCounts[
-                                                      _opponentPlayers[index]
-                                                          .color] ??
-                                                  0,
-                                              compact: widget.compact,
-                                            ),
-                                          ],
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                                const SizedBox(width: 4),
-                                _MissedTurnDots(player: widget.player),
-                              ],
+                            _buildCaptureStats(
+                              avatarBorderColor: avatarBorderColor,
+                              timerVisible: timerVisible,
+                              isRolling: isRolling,
+                              canRoll: canRoll,
                             ),
                           ],
                         ),
@@ -631,6 +554,107 @@ class _PlayerInfoCardState extends State<PlayerInfoCard>
             _MissedTurnDots(player: widget.player),
           ],
         ),
+      ],
+    );
+  }
+
+  Widget _buildCaptureStats({
+    required Color avatarBorderColor,
+    required bool timerVisible,
+    required bool isRolling,
+    required bool canRoll,
+  }) {
+    final avatar = CustomPaint(
+      foregroundPainter: timerVisible
+          ? _TurnTimerBorderPainter(1 - _turnCountdown.value)
+          : null,
+      child: Container(
+        width: widget.compact ? 38 : 42,
+        height: widget.compact ? 34 : 38,
+        decoration: BoxDecoration(
+          color: AppColors.bgCard,
+          borderRadius: BorderRadius.circular(7),
+          border: Border.all(color: avatarBorderColor, width: 1.5),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: _buildAvatar(),
+      ),
+    );
+    final die = _PlayerDie(
+      value: widget.isCurrentTurn
+          ? widget.gameState.lastRolledDiceValue ??
+              widget.gameState.diceValue ??
+              widget.gameState.playerDiceValues[widget.player.id]
+          : widget.gameState.playerDiceValues[widget.player.id],
+      isRolling: isRolling,
+      isActive: widget.isCurrentTurn &&
+          widget.gameState.turnPhase == GameTurnPhase.rollDice &&
+          !widget.player.isEliminated &&
+          !widget.gameState.isGameOver,
+      canRoll: canRoll,
+      playerColor: widget.player.displayColor,
+      size: widget.compact ? 24 : 28,
+      onTap: widget.onRoll,
+    );
+    final killStats = [
+      for (final opponent in _opponentPlayers)
+        _OpponentKillStat(
+          color: opponent.displayColor,
+          count: widget.player.killCounts[opponent.color] ?? 0,
+          compact: widget.compact,
+        ),
+    ];
+
+    // Four-player cards are narrow enough that the old horizontal strip hid
+    // one opponent's counter. Give the three counters their own visible row.
+    if (killStats.length > 2) {
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              avatar,
+              const SizedBox(width: 4),
+              die,
+              const Spacer(),
+              _MissedTurnDots(player: widget.player),
+            ],
+          ),
+          const SizedBox(height: 3),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceAround,
+            children: killStats,
+          ),
+        ],
+      );
+    }
+
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        avatar,
+        const SizedBox(width: 4),
+        die,
+        if (killStats.isNotEmpty) ...[
+          const SizedBox(width: 4),
+          Expanded(
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              physics: const BouncingScrollPhysics(),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (var index = 0; index < killStats.length; index++) ...[
+                    if (index > 0) const SizedBox(width: 3),
+                    killStats[index],
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ],
+        const SizedBox(width: 4),
+        _MissedTurnDots(player: widget.player),
       ],
     );
   }

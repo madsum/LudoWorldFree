@@ -35,14 +35,11 @@ public class GameRoomWebSocketHandler extends TextWebSocketHandler {
     private static final Logger log = LoggerFactory.getLogger(GameRoomWebSocketHandler.class);
     private static final int MAX_MESSAGE_CHARS = 64_000;
     private static final long BELL_ALERT_COOLDOWN_MILLIS = 40_000;
+    private static final long AUTO_PLAY_FAST_DELAY_MILLIS = 15_000;
     private static final int SEND_TIME_LIMIT_MILLIS = 10_000;
     private static final int SEND_BUFFER_SIZE_LIMIT_BYTES = 64 * 1024;
     private static final String ROOM_ATTRIBUTE = "gameRoomId";
     private static final String PLAYER_ATTRIBUTE = "gamePlayerId";
-    private static final Set<String> GAME_EMOJIS = Set.of(
-            "😀", "😂", "😎", "😡", "😭", "👑", "💣", "🎲", "👍", "🌵",
-            "🤔", "😮", "❤️", "😘", "💋", "🔪", "mjolnir", "🎉", "🥳", "😴", "👏");
-
     private final ObjectMapper objectMapper;
     private final MatchmakingService matchmakingService;
     private final OnlineMatchChatService onlineMatchChatService;
@@ -307,7 +304,7 @@ public class GameRoomWebSocketHandler extends TextWebSocketHandler {
                                     UUID playerId, JsonNode payload) {
         String emoji = payload.path("emoji").asText("");
         UUID targetPlayerId = parsePlayerId(payload.path("targetPlayerId").asText(null));
-        if (!GAME_EMOJIS.contains(emoji) || targetPlayerId == null ||
+        if (!isEmojiReaction(emoji) || targetPlayerId == null ||
                 targetPlayerId.equals(playerId)) {
             sendError(session, "INVALID_EMOJI", "Choose an emoji and a valid opponent.");
             return;
@@ -315,13 +312,53 @@ public class GameRoomWebSocketHandler extends TextWebSocketHandler {
         synchronized (localRoom) {
             LocalConnection sender = localRoom.sessions.get(playerId);
             if (sender == null || sender.session != session) return;
+            RoomSnapshot snapshot = matchmakingService.getRoomSnapshot(localRoom.id);
+            if (snapshot == null || !snapshot.playerIds().contains(targetPlayerId)) {
+                sendError(session, "INVALID_EMOJI",
+                        "Choose an emoji and a valid opponent.");
+                return;
+            }
             Map<String, Object> reaction = Map.of(
                     "type", "emoji_reaction",
                     "playerId", playerId.toString(),
                     "targetPlayerId", targetPlayerId.toString(),
                     "emoji", emoji);
-            sendPlayer(localRoom, targetPlayerId, reaction);
+            broadcast(localRoom, reaction);
         }
+    }
+
+    private static boolean isEmojiReaction(String emoji) {
+        if ("mjolnir".equals(emoji)) return true;
+        if (emoji == null || emoji.isBlank()
+                || emoji.codePointCount(0, emoji.length()) > 16) {
+            return false;
+        }
+
+        boolean hasEmojiSymbol = false;
+        boolean hasKeycap = false;
+        for (int offset = 0; offset < emoji.length();) {
+            int codePoint = emoji.codePointAt(offset);
+            offset += Character.charCount(codePoint);
+            if (codePoint == 0x23 || codePoint == 0x2A
+                    || (codePoint >= 0x30 && codePoint <= 0x39)) {
+                continue;
+            }
+            if (codePoint == 0x200D || codePoint == 0xFE0F) continue;
+            if (codePoint == 0x20E3) {
+                hasKeycap = true;
+                continue;
+            }
+            if (codePoint >= 0xE0020 && codePoint <= 0xE007F) continue;
+
+            int type = Character.getType(codePoint);
+            if (type == Character.OTHER_SYMBOL
+                    || type == Character.MODIFIER_SYMBOL) {
+                hasEmojiSymbol = true;
+                continue;
+            }
+            return false;
+        }
+        return hasEmojiSymbol || hasKeycap;
     }
 
     private void requestDiceTimerStop(WebSocketSession session, LocalRoom localRoom,
@@ -701,7 +738,51 @@ public class GameRoomWebSocketHandler extends TextWebSocketHandler {
                                 event.getRevision(), event.getStateJson());
                     }
                 }
+                sendAutomaticPlayFastReminder(localRoom, snapshot);
             }
+        }
+    }
+
+    private void sendAutomaticPlayFastReminder(LocalRoom room, RoomSnapshot snapshot) {
+        String stateJson = snapshot.latestStateJson();
+        if (stateJson == null) return;
+        try {
+            JsonNode state = objectMapper.readTree(stateJson);
+            if (state.path("isGameOver").asBoolean()
+                    || !state.path("turnTimerDisabled").asBoolean()) {
+                room.resetAutomaticPlayFastReminder();
+                return;
+            }
+            UUID activePlayerId = activePlayerId(state);
+            if (activePlayerId == null || !snapshot.isConnected(activePlayerId)
+                    || !room.sessions.containsKey(activePlayerId)) {
+                room.resetAutomaticPlayFastReminder();
+                return;
+            }
+
+            String turnKey = state.path("currentTurnIndex").asInt(-1) + ":"
+                    + state.path("rollOpportunityId").asInt(-1);
+            long now = System.currentTimeMillis();
+            if (!turnKey.equals(room.automaticPlayFastTurnKey)) {
+                room.automaticPlayFastTurnKey = turnKey;
+                room.automaticPlayFastStartedAt = now;
+                room.automaticPlayFastLastSentAt = 0;
+                return;
+            }
+            if (now - room.automaticPlayFastStartedAt < AUTO_PLAY_FAST_DELAY_MILLIS
+                    || now - room.automaticPlayFastLastSentAt < BELL_ALERT_COOLDOWN_MILLIS) {
+                return;
+            }
+
+            room.automaticPlayFastLastSentAt = now;
+            sendPlayer(room, activePlayerId, Map.of(
+                    "type", "bell_alert",
+                    "senderPlayerId", "system",
+                    "targetPlayerId", activePlayerId.toString(),
+                    "automatic", true,
+                    "sentAt", now));
+        } catch (Exception exception) {
+            log.debug("Could not inspect current turn for room {} reminder", room.id, exception);
         }
     }
 
@@ -801,45 +882,14 @@ public class GameRoomWebSocketHandler extends TextWebSocketHandler {
             }
         }
         if (currentConnection) {
-            RoomSnapshot beforeDisconnect = matchmakingService.getRoomSnapshot(roomId);
-            boolean activeFourPlayerGame = beforeDisconnect != null
-                    && beforeDisconnect.playerIds().size() == 4
-                    && beforeDisconnect.latestStateJson() != null;
-            RoomSnapshot snapshot;
-            if (activeFourPlayerGame) {
-                // In an active four-player game, a dropped connection is a
-                // departure. Eliminate the player now so the turn cannot
-                // remain on them until their dice timer expires.
-                snapshot = matchmakingService.forfeitPlayerLeaving(roomId, playerId);
-            } else {
-                snapshot = matchmakingService.disconnectPlayer(roomId, playerId);
-            }
-            if (snapshot != null && activeFourPlayerGame
-                    && snapshot.latestStateJson() != null) {
-                LocalRoom room = localRooms.get(roomId);
-                if (room != null) {
-                    publishGameStateToLocal(room, playerId,
-                            snapshot.stateRevision(), snapshot.latestStateJson());
-                } else {
-                    realtimeEvents.publish(Map.of(
-                            "route", "game_room",
-                            "kind", "state",
-                            "roomId", roomId,
-                            "playerId", playerId.toString(),
-                            "revision", snapshot.stateRevision(),
-                            "stateJson", snapshot.latestStateJson()));
-                }
-            }
-            if (snapshot != null && snapshot.playerIds().size() == 4
-                    && snapshot.latestStateJson() != null) {
+            RoomSnapshot snapshot = matchmakingService.disconnectPlayer(roomId, playerId);
+            if (snapshot != null && snapshot.status() ==
+                    com.ludoworldfree.backend.model.OnlineMatchRoom.Status.READY) {
                 Map<String, Object> event = Map.of(
-                        "type", "player_left",
+                        "type", "player_disconnected",
                         "roomId", roomId,
                         "playerId", playerId.toString(),
                         "reason", "connection_lost",
-                        "revision", snapshot.stateRevision(),
-                        "leftPlayerIds", snapshot.leftPlayerIds().stream()
-                                .map(UUID::toString).toList(),
                         "connectedPlayerIds", snapshot.connectedPlayerIds().stream()
                                 .map(UUID::toString).toList());
                 LocalRoom room = localRooms.get(roomId);
@@ -1048,8 +1098,17 @@ public class GameRoomWebSocketHandler extends TextWebSocketHandler {
         private boolean readyNotified;
         private long lastChatEventId;
         private final Map<UUID, Long> lastBellAlertAt = new ConcurrentHashMap<>();
+        private String automaticPlayFastTurnKey;
+        private long automaticPlayFastStartedAt;
+        private long automaticPlayFastLastSentAt;
 
         private LocalRoom(String id) { this.id = id; }
+
+        private void resetAutomaticPlayFastReminder() {
+            automaticPlayFastTurnKey = null;
+            automaticPlayFastStartedAt = 0;
+            automaticPlayFastLastSentAt = 0;
+        }
     }
 
     private static final class LocalConnection {

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -149,12 +150,29 @@ class OnlineChatMessageBubble extends StatelessWidget {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
         builder: (context, constraints) {
-          final width = compact
-              ? (constraints.maxWidth.isFinite
-                  ? constraints.maxWidth.clamp(60.0, 180.0).toDouble()
-                  : 180.0)
-              : 240.0;
-          final height = compact ? 58.0 : 82.0;
+          final maxWidth = compact ? 180.0 : 240.0;
+          final width = constraints.maxWidth.isFinite
+              ? constraints.maxWidth.clamp(1.0, maxWidth).toDouble()
+              : maxWidth;
+          final horizontalPadding = compact ? 16.0 : 24.0;
+          final verticalPadding = compact ? 17.0 : 24.0;
+          final textStyle = TextStyle(
+            color: const Color(0xFF172033),
+            fontSize: compact ? 10 : 13,
+            fontWeight: FontWeight.w700,
+          );
+          final textPainter = TextPainter(
+            text: TextSpan(text: text, style: textStyle),
+            textDirection: Directionality.of(context),
+            textScaler: MediaQuery.textScalerOf(context),
+          )..layout(maxWidth: math.max(1.0, width - horizontalPadding));
+          final tailHeight = 14.0;
+          final height = math
+              .max(
+                compact ? 58.0 : 82.0,
+                textPainter.height + verticalPadding + tailHeight,
+              )
+              .toDouble();
           return Align(
             alignment: Alignment.centerRight,
             child: CustomPaint(
@@ -173,14 +191,8 @@ class OnlineChatMessageBubble extends StatelessWidget {
                   child: Center(
                     child: Text(
                       text,
-                      maxLines: compact ? 2 : 3,
-                      overflow: TextOverflow.ellipsis,
                       textAlign: TextAlign.center,
-                      style: TextStyle(
-                        color: const Color(0xFF172033),
-                        fontSize: compact ? 10 : 13,
-                        fontWeight: FontWeight.w700,
-                      ),
+                      style: textStyle,
                     ),
                   ),
                 ),
