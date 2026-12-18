@@ -445,7 +445,7 @@ class _OnlineChatSheetState extends State<OnlineChatSheet> {
                   ),
                   IconButton(
                     onPressed: widget.onVoiceCallPressed,
-                    tooltip: 'Voice call a buddy',
+                    tooltip: 'Voice call a player',
                     visualDensity: VisualDensity.compact,
                     icon: const Icon(Icons.call_rounded,
                         color: Colors.white, size: 23),

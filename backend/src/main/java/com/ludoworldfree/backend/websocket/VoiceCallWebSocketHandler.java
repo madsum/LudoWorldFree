@@ -6,6 +6,7 @@ import com.ludoworldfree.backend.model.Friendship;
 import com.ludoworldfree.backend.model.PlayerProfile;
 import com.ludoworldfree.backend.repository.FriendshipRepository;
 import com.ludoworldfree.backend.repository.PlayerProfileRepository;
+import com.ludoworldfree.backend.service.MatchmakingService;
 import com.ludoworldfree.backend.util.PlayerIdResolver;
 import com.ludoworldfree.backend.chat.ChatEventPublisher;
 import com.ludoworldfree.backend.chat.ChatPresenceService;
@@ -47,6 +48,7 @@ public class VoiceCallWebSocketHandler extends TextWebSocketHandler {
     private final ObjectMapper objectMapper;
     private final FriendshipRepository friendshipRepository;
     private final PlayerProfileRepository profileRepository;
+    private final MatchmakingService matchmakingService;
     private final DatabaseRealtimeEventBus realtimeEvents;
     private final ChatPresenceService presenceService;
     private final String turnUrls;
@@ -57,6 +59,7 @@ public class VoiceCallWebSocketHandler extends TextWebSocketHandler {
     public VoiceCallWebSocketHandler(ObjectMapper objectMapper,
                                      FriendshipRepository friendshipRepository,
                                      PlayerProfileRepository profileRepository,
+                                     MatchmakingService matchmakingService,
                                      DatabaseRealtimeEventBus realtimeEvents,
                                      ChatPresenceService presenceService,
                                      @Value("${voice.turn.urls:}") String turnUrls,
@@ -66,6 +69,7 @@ public class VoiceCallWebSocketHandler extends TextWebSocketHandler {
         this.objectMapper = objectMapper;
         this.friendshipRepository = friendshipRepository;
         this.profileRepository = profileRepository;
+        this.matchmakingService = matchmakingService;
         this.realtimeEvents = realtimeEvents;
         this.presenceService = presenceService;
         this.turnUrls = turnUrls;
@@ -169,18 +173,26 @@ public class VoiceCallWebSocketHandler extends TextWebSocketHandler {
         }
         UUID targetId = parsePlayerId(payload.path("targetPlayerId").asText(null));
         String callId = payload.path("callId").asText("");
+        boolean buddyPair = targetId != null && areAcceptedBuddies(senderId, targetId);
+        boolean requestsVideo = "voice_call_request".equals(type)
+                && payload.path("withVideo").asBoolean(false);
+        boolean videoSignal = requestsVideo || type.startsWith("voice_video_");
+        boolean sameGame = !buddyPair && !videoSignal && targetId != null
+                && matchmakingService.arePlayersInSameActiveRoom(senderId, targetId);
         if (!isCurrentSession(session, senderId) || targetId == null
                 || senderId.equals(targetId) || callId.isBlank()
-                || !areAcceptedBuddies(senderId, targetId)) {
-            sendError(session, "VOICE_CALL_BUDDY_REQUIRED",
-                    "Voice calls are available between accepted buddies only.");
+                || (videoSignal ? !buddyPair : !buddyPair && !sameGame)) {
+            sendError(session, videoSignal ? "VOICE_CALL_BUDDY_REQUIRED"
+                            : "VOICE_CALL_PLAYER_UNAVAILABLE",
+                    videoSignal ? "Only buddies can make video calls."
+                            : "Voice calls are available to players in the same game.");
             return;
         }
 
         if ("voice_call_request".equals(type)) {
             if (!isOnline(targetId)) {
                 sendError(session, "VOICE_CALL_PLAYER_UNAVAILABLE",
-                        "Your buddy is offline and cannot take a call right now.");
+                        "That player is offline and cannot take a call right now.");
                 return;
             }
             PlayerProfile caller = profileRepository.findByUserId(senderId).orElse(null);

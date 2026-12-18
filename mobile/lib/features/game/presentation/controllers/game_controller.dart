@@ -334,16 +334,21 @@ class GameNotifier extends StateNotifier<GameState> {
       );
     }
 
-    if (diceResult == 6 && state.consecutiveSixes == 0) {
+    final previousRollWasSix = state.lastRolledDiceValue == 6;
+    final priorSixStreak = previousRollWasSix ? state.consecutiveSixes : 0;
+    final consecutive6 = diceResult == 6 ? priorSixStreak + 1 : 0;
+    final rolledThirdConsecutiveSix = diceResult == 6 &&
+        previousRollWasSix &&
+        priorSixStreak == 2;
+
+    if (diceResult == 6 && consecutive6 == 1) {
       _sixSequenceSnapshot = state;
     } else if (diceResult != 6) {
       _sixSequenceSnapshot = null;
     }
 
-    int consecutive6 = diceResult == 6 ? state.consecutiveSixes + 1 : 0;
-
     // Three consecutive sixes undo every move made during that six sequence.
-    if (consecutive6 == 3) {
+    if (rolledThirdConsecutiveSix) {
       final snapshot = _sixSequenceSnapshot;
       _sixSequenceSnapshot = null;
       final missedTurnsByPlayerId = {

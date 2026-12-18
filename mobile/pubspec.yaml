@@ -69,4 +69,26 @@ flutter:
     - .env
     - assets/
     - assets/audio/
+    - assets/audio/action/
     - assets/images/
+    - assets/images/action/XM7-gun.webp
+    - assets/images/action/ak47-gun.webp
+    - assets/images/action/belgium-gun.webp
+    - assets/images/action/bite.webp
+    - assets/images/action/bomb.webp
+    - assets/images/action/china-gun.webp
+    - assets/images/action/dynamide-fire.webp
+    - assets/images/action/flying-kick.webp
+    - assets/images/action/grenade-fire.webp
+    - assets/images/action/hammer.webp
+    - assets/images/action/kick.webp
+    - assets/images/action/knife.webp
+    - assets/images/action/pinch.webp
+    - assets/images/action/punch.webp
+    - assets/images/action/revolver.webp
+    - assets/images/action/rocket.webp
+    - assets/images/action/rpg.webp
+    - assets/images/action/sauer-gun.webp
+    - assets/images/action/scrach.webp
+    - assets/images/action/slap.webp
+    - assets/images/action/sword.webp

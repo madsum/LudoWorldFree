@@ -30,6 +30,7 @@ import 'bell_alert_targets.dart';
 import 'player_board_positioning.dart';
 import 'widgets/exit_game_dialog.dart';
 import 'widgets/emoji_picker_dialog.dart';
+import 'widgets/action_emoji_data.dart';
 import 'widgets/ludo_board_widget.dart';
 import 'widgets/mjolnir_icon.dart';
 import 'widgets/online_chat_panel.dart';
@@ -38,6 +39,9 @@ import '../../home/presentation/widgets/incoming_voice_call_dialog.dart';
 import 'widgets/player_info_card.dart';
 import 'widgets/victory_dialog.dart';
 import '../../../shared/widgets/music_volume_sheet.dart';
+
+const IconData addIcCallSharp =
+    IconData(0xe750, fontFamily: 'MaterialIcons');
 
 class GameScreen extends ConsumerStatefulWidget {
   const GameScreen({super.key});
@@ -114,6 +118,11 @@ class _GameScreenState extends ConsumerState<GameScreen>
   int _gameTutorialStepIndex = 0;
   bool _gameTutorialShowing = false;
   final Set<OverlayEntry> _emojiFlights = <OverlayEntry>{};
+  DateTime? _lastActionEmojiSentAt;
+  final Map<LudoColor, GlobalKey> _actionHomeKeys = <LudoColor, GlobalKey>{
+    for (final color in LudoColor.values)
+      color: GlobalKey(debugLabel: 'action-home-${color.name}'),
+  };
   late final VoiceCallService _voiceCallService;
 
   @override
@@ -185,10 +194,9 @@ class _GameScreenState extends ConsumerState<GameScreen>
           final localId = gameNotifier.onlineLocalPlayerId;
           final players = gameNotifier.currentState.players;
           if (localId != null &&
-              senderId != localId &&
               players.any((player) => player.id == senderId) &&
               players.any((player) => player.id == targetPlayerId)) {
-            _playEmojiFlight(
+            _playEmojiReaction(
               senderId,
               targetPlayerId,
               message['emoji'] as String,
@@ -221,6 +229,18 @@ class _GameScreenState extends ConsumerState<GameScreen>
             mounted) {
           _showVoiceCallMessage(message['message']?.toString() ??
               'This vote is no longer active.');
+        } else if (message['type'] == 'error' &&
+            message['code'] == 'ACTION_EMOJI_COOLDOWN' &&
+            mounted) {
+          final retryAfter = (message['retryAfterSeconds'] as num?)?.toInt();
+          final waitSeconds = retryAfter ?? 30;
+          _lastActionEmojiSentAt = DateTime.now().subtract(
+            Duration(seconds: 30 - waitSeconds),
+          );
+          TopNotice.show(
+            context,
+            'You can send another action emoji in $waitSeconds seconds.',
+          );
         } else if (message['type'] == 'bell_alert') {
           unawaited(_handleBellAlert(message));
         } else if (message['type'] == 'bell_alert_sent') {
@@ -1302,6 +1322,16 @@ class _GameScreenState extends ConsumerState<GameScreen>
                       showPlayFastAlert:
                           gameNotifier.isOnlineMode && !gameState.isGameOver,
                       onPlayFastAlert: _openBellAlertTargetPicker,
+                      showCallOptions: gameNotifier.isOnlineMode,
+                      onVoiceCallPressed: () => _chooseVoiceCallTarget(
+                        gameState.players,
+                        gameNotifier,
+                      ),
+                      onVideoCallPressed: () => _chooseVoiceCallTarget(
+                        gameState.players,
+                        gameNotifier,
+                        withVideo: true,
+                      ),
                     ),
 
                   if (!isTwoPlayerMode)
@@ -1368,6 +1398,16 @@ class _GameScreenState extends ConsumerState<GameScreen>
                       showPlayFastAlert:
                           gameNotifier.isOnlineMode && !gameState.isGameOver,
                       onPlayFastAlert: _openBellAlertTargetPicker,
+                      showCallOptions: gameNotifier.isOnlineMode,
+                      onVoiceCallPressed: () => _chooseVoiceCallTarget(
+                        gameState.players,
+                        gameNotifier,
+                      ),
+                      onVideoCallPressed: () => _chooseVoiceCallTarget(
+                        gameState.players,
+                        gameNotifier,
+                        withVideo: true,
+                      ),
                     ),
 
                   // Main Interactive Ludo Board
@@ -1395,6 +1435,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
                                 alertedPlayerColor: _bellAlertedPlayerColor,
                                 existingBuddyOrRequestPlayerIds:
                                     _existingBuddyOrRequestPlayerIds,
+                                actionHomeKeys: _actionHomeKeys,
                                 onBuddyRequestTap: gameNotifier.isOnlineMode
                                     ? _sendBuddyRequest
                                     : null,
@@ -1728,6 +1769,9 @@ class _GameScreenState extends ConsumerState<GameScreen>
     required VoidCallback onStopDiceTimer,
     required bool showPlayFastAlert,
     required VoidCallback onPlayFastAlert,
+    required bool showCallOptions,
+    required VoidCallback onVoiceCallPressed,
+    required VoidCallback onVideoCallPressed,
   }) =>
       Padding(
         padding: const EdgeInsets.fromLTRB(8, 0, 8, 2),
@@ -1748,6 +1792,9 @@ class _GameScreenState extends ConsumerState<GameScreen>
                 onStopDiceTimer: onStopDiceTimer,
                 showPlayFastAlert: showPlayFastAlert,
                 onPlayFastAlert: onPlayFastAlert,
+                showCallOptions: showCallOptions,
+                onVoiceCallPressed: onVoiceCallPressed,
+                onVideoCallPressed: onVideoCallPressed,
               ),
             ],
           ),
@@ -1762,6 +1809,9 @@ class _GameScreenState extends ConsumerState<GameScreen>
     required VoidCallback onStopDiceTimer,
     required bool showPlayFastAlert,
     required VoidCallback onPlayFastAlert,
+    required bool showCallOptions,
+    required VoidCallback onVoiceCallPressed,
+    required VoidCallback onVideoCallPressed,
   }) =>
       Row(
         mainAxisSize: MainAxisSize.min,
@@ -1772,6 +1822,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
             icon: audioService.musicEnabled
                 ? Icons.music_note_rounded
                 : Icons.music_off_rounded,
+            size: showCallOptions ? 34 : 40,
             isEnabled: audioService.musicEnabled,
             onPressed: () => audioService.setMusicEnabled(
               !audioService.musicEnabled,
@@ -1783,6 +1834,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
             tooltip: 'Music volume',
             icon: Icons.volume_up_rounded,
             iconAsset: 'assets/images/sound-control.webp',
+            size: showCallOptions ? 34 : 40,
             isEnabled: true,
             onPressed: () =>
                 unawaited(MusicVolumeSheet.show(context, audioService)),
@@ -1796,6 +1848,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
                   : 'Turn off dice timer',
               icon: const IconData(0xe074, fontFamily: 'MaterialIcons'),
               iconColor: AppColors.gold,
+              size: showCallOptions ? 34 : 40,
               isEnabled: !diceTimerStopped,
               onPressed: onStopDiceTimer,
             ),
@@ -1806,6 +1859,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
               key: _tutorialPlayFastKey,
               tooltip: 'Play fast alert',
               icon: const IconData(0xe749, fontFamily: 'MaterialIcons'),
+              size: showCallOptions ? 34 : 40,
               isEnabled: true,
               onPressed: onPlayFastAlert,
             ),
@@ -1815,6 +1869,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
             key: _tutorialGameMusicKey,
             tooltip: 'Gameplay music: ${audioService.gameMusicTrack.label}',
             icon: Icons.queue_music_rounded,
+            size: showCallOptions ? 34 : 40,
             isEnabled: true,
             onPressed: () => _chooseGameMusic(context, audioService),
           ),
@@ -1827,11 +1882,31 @@ class _GameScreenState extends ConsumerState<GameScreen>
             icon: audioService.effectsEnabled
                 ? Icons.volume_up_rounded
                 : Icons.volume_off_rounded,
+            size: showCallOptions ? 34 : 40,
             isEnabled: audioService.effectsEnabled,
             onPressed: () => audioService.setEffectsEnabled(
               !audioService.effectsEnabled,
             ),
           ),
+          if (showCallOptions) ...[
+            const SizedBox(width: 2),
+            _FloatingAudioButton(
+              tooltip: 'Voice call a player',
+              icon: addIcCallSharp,
+              size: 34,
+              isEnabled: true,
+              onPressed: onVoiceCallPressed,
+            ),
+            const SizedBox(width: 2),
+            _FloatingAudioButton(
+              tooltip: 'Video call a buddy',
+              icon: Icons.videocam_rounded,
+              iconAsset: 'assets/images/video-call.webp',
+              size: 34,
+              isEnabled: true,
+              onPressed: onVideoCallPressed,
+            ),
+          ],
         ],
       );
 
@@ -2231,11 +2306,36 @@ class _GameScreenState extends ConsumerState<GameScreen>
     if (emoji == null || !mounted) return;
     final localPlayerId = _onlineGameNotifier?.onlineLocalPlayerId;
     if (localPlayerId == null) return;
+    if (ActionEmoji.fromWireValue(emoji) != null) {
+      final now = DateTime.now();
+      final lastSent = _lastActionEmojiSentAt;
+      if (lastSent != null &&
+          now.difference(lastSent) < const Duration(seconds: 30)) {
+        final waitSeconds = 30 - now.difference(lastSent).inSeconds;
+        TopNotice.show(
+          context,
+          'You can send another action emoji in $waitSeconds seconds.',
+        );
+        return;
+      }
+      _lastActionEmojiSentAt = now;
+    }
     ref.read(webSocketServiceProvider).sendEmojiReaction(
           emoji: emoji,
           targetPlayerId: targetPlayerId,
         );
-    _playEmojiFlight(localPlayerId, targetPlayerId, emoji);
+  }
+
+  void _playEmojiReaction(String fromPlayerId, String toPlayerId, String emoji) {
+    final action = ActionEmoji.fromWireValue(emoji);
+    if (action == null) {
+      _playEmojiFlight(fromPlayerId, toPlayerId, emoji);
+      return;
+    }
+    ref.read(gameAudioServiceProvider).playEffect(
+          'audio/action/${action.soundAsset}',
+        );
+    _playActionEmojiFlight(fromPlayerId, toPlayerId, action);
   }
 
   void _playEmojiFlight(String fromPlayerId, String toPlayerId, String emoji) {
@@ -2261,6 +2361,52 @@ class _GameScreenState extends ConsumerState<GameScreen>
       builder: (_) => Positioned.fill(
         child: _EmojiFlightAnimation(
           emoji: emoji,
+          start: start,
+          end: end,
+          onComplete: () {
+            if (!_emojiFlights.remove(entry)) return;
+            entry.remove();
+            entry.dispose();
+          },
+        ),
+      ),
+    );
+    _emojiFlights.add(entry);
+    overlay.insert(entry);
+  }
+
+  void _playActionEmojiFlight(
+    String fromPlayerId,
+    String toPlayerId,
+    ActionEmoji action,
+  ) {
+    final players = ref.read(gameControllerProvider).players;
+    final fromPlayer =
+        players.where((player) => player.id == fromPlayerId).firstOrNull;
+    final toPlayer =
+        players.where((player) => player.id == toPlayerId).firstOrNull;
+    if (fromPlayer == null || toPlayer == null) return;
+    final fromContext = _actionHomeKeys[fromPlayer.color]?.currentContext;
+    final toContext = _actionHomeKeys[toPlayer.color]?.currentContext;
+    if (fromContext == null || toContext == null) return;
+    final overlay = Overlay.of(context, rootOverlay: true);
+    final overlayBox = overlay.context.findRenderObject() as RenderBox?;
+    final fromBox = fromContext.findRenderObject() as RenderBox?;
+    final toBox = toContext.findRenderObject() as RenderBox?;
+    if (overlayBox == null || fromBox == null || toBox == null) return;
+    final start = fromBox.localToGlobal(
+      fromBox.size.center(Offset.zero),
+      ancestor: overlayBox,
+    );
+    final end = toBox.localToGlobal(
+      toBox.size.center(Offset.zero),
+      ancestor: overlayBox,
+    );
+    late final OverlayEntry entry;
+    entry = OverlayEntry(
+      builder: (_) => Positioned.fill(
+        child: _ActionEmojiFlightAnimation(
+          action: action,
           start: start,
           end: end,
           onComplete: () {
@@ -2591,52 +2737,49 @@ class _GameScreenState extends ConsumerState<GameScreen>
         .where((player) => !player.isBot && player.id != localPlayerId)
         .toList(growable: false);
     if (opponents.isEmpty) return;
-    PlayerModel? target;
-    if (opponents.length == 1) {
-      target = opponents.single;
-    } else {
-      target = await showDialog<PlayerModel>(
-        context: context,
-        builder: (dialogContext) => SimpleDialog(
-          title: const Text('Call a player'),
-          children: [
-            for (final player in opponents)
-              SimpleDialogOption(
-                onPressed: () => Navigator.of(dialogContext).pop(player),
-                child: Row(
-                  children: [
-                    Icon(Icons.circle,
-                        size: 10, color: player.displayColor.color),
-                    const SizedBox(width: 10),
-                    Expanded(child: Text(player.name)),
-                  ],
-                ),
+    final target = await showDialog<PlayerModel>(
+      context: context,
+      builder: (dialogContext) => SimpleDialog(
+        title: Text(withVideo ? 'Video call a buddy' : 'Voice call a player'),
+        children: [
+          for (final player in opponents)
+            SimpleDialogOption(
+              onPressed: () => Navigator.of(dialogContext).pop(player),
+              child: Row(
+                children: [
+                  Icon(Icons.circle,
+                      size: 10, color: player.displayColor.color),
+                  const SizedBox(width: 10),
+                  Expanded(child: Text(player.name)),
+                ],
               ),
-          ],
-        ),
-      );
-    }
+            ),
+        ],
+      ),
+    );
     if (target == null || !mounted) return;
 
-    try {
-      final response = await ref.read(apiClientProvider).get(
-            '/friends',
-            options: Options(headers: {'X-Player-ID': localPlayerId}),
-          );
-      final entries = response.data is Map ? response.data['entries'] : null;
-      final relationship = entries is List
-          ? entries.whereType<Map>().cast<Map>().firstWhere(
-                (entry) => entry['playerId']?.toString() == target!.id,
-                orElse: () => <String, dynamic>{},
-              )
-          : <String, dynamic>{};
-      if (relationship['status'] != 'ACCEPTED') {
-        await _showBuddyOnlyCallDialog(target, relationship);
+    if (withVideo) {
+      try {
+        final response = await ref.read(apiClientProvider).get(
+              '/friends',
+              options: Options(headers: {'X-Player-ID': localPlayerId}),
+            );
+        final entries = response.data is Map ? response.data['entries'] : null;
+        final relationship = entries is List
+            ? entries.whereType<Map>().cast<Map>().firstWhere(
+                  (entry) => entry['playerId']?.toString() == target.id,
+                  orElse: () => <String, dynamic>{},
+                )
+            : <String, dynamic>{};
+        if (relationship['status'] != 'ACCEPTED') {
+          _showVoiceCallMessage('Only buddies can make video calls.');
+          return;
+        }
+      } catch (_) {
+        _showVoiceCallMessage('Could not check buddy status. Try again.');
         return;
       }
-    } catch (_) {
-      _showVoiceCallMessage('Could not check buddy status. Try again.');
-      return;
     }
 
     try {
@@ -2645,47 +2788,6 @@ class _GameScreenState extends ConsumerState<GameScreen>
           .startCall(target.id, target.name, withVideo: withVideo);
     } catch (error) {
       _showVoiceCallMessage(error.toString().replaceFirst('Bad state: ', ''));
-    }
-  }
-
-  Future<void> _showBuddyOnlyCallDialog(
-    PlayerModel target,
-    Map relationship,
-  ) async {
-    final isPending = relationship['status'] == 'PENDING';
-    final addBuddy = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Voice calls are for buddies'),
-        content: Text(isPending
-            ? 'Your buddy request to ${target.name} is still waiting for a reply. You can call after they accept.'
-            : 'Add ${target.name} as a buddy first. You can call each other after they accept your request.'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('CLOSE'),
-          ),
-          if (!isPending)
-            FilledButton.icon(
-              onPressed: () => Navigator.of(dialogContext).pop(true),
-              icon: const Icon(Icons.person_add_alt_1_rounded),
-              label: const Text('ADD BUDDY'),
-            ),
-        ],
-      ),
-    );
-    if (addBuddy != true) return;
-    final playerId = _onlineGameNotifier?.onlineLocalPlayerId;
-    if (playerId == null) return;
-    try {
-      await ref.read(apiClientProvider).post(
-            '/friends/requests',
-            data: {'playerId': target.id},
-            options: Options(headers: {'X-Player-ID': playerId}),
-          );
-      _showVoiceCallMessage('Buddy request sent to ${target.name}.');
-    } catch (_) {
-      _showVoiceCallMessage('Could not send the buddy request. Try again.');
     }
   }
 
@@ -2886,6 +2988,293 @@ class _EmojiFlightAnimationState extends State<_EmojiFlightAnimation>
           ),
         ),
       );
+}
+
+class _ActionEmojiFlightAnimation extends StatefulWidget {
+  const _ActionEmojiFlightAnimation({
+    required this.action,
+    required this.start,
+    required this.end,
+    required this.onComplete,
+  });
+
+  final ActionEmoji action;
+  final Offset start;
+  final Offset end;
+  final VoidCallback onComplete;
+
+  @override
+  State<_ActionEmojiFlightAnimation> createState() =>
+      _ActionEmojiFlightAnimationState();
+}
+
+class _ActionEmojiFlightAnimationState extends State<_ActionEmojiFlightAnimation>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1750),
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    _controller.addStatusListener((status) {
+      if (status == AnimationStatus.completed) widget.onComplete();
+    });
+    _controller.forward();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => IgnorePointer(
+        child: SizedBox.expand(
+          child: AnimatedBuilder(
+            animation: _controller,
+            builder: (context, child) {
+              final progress = _controller.value;
+              final flightProgress =
+                  Curves.easeInCubic.transform(
+                (progress / 0.68).clamp(0.0, 1.0).toDouble(),
+              );
+              final control = Offset(
+                (widget.start.dx + widget.end.dx) / 2,
+                (widget.start.dy + widget.end.dy) / 2 - 88,
+              );
+              final inverse = 1 - flightProgress;
+              final point = Offset(
+                inverse * inverse * widget.start.dx +
+                    2 * inverse * flightProgress * control.dx +
+                    flightProgress * flightProgress * widget.end.dx,
+                inverse * inverse * widget.start.dy +
+                    2 * inverse * flightProgress * control.dy +
+                    flightProgress * flightProgress * widget.end.dy,
+              );
+              final impactProgress = ((progress - 0.62) / 0.38)
+                  .clamp(0.0, 1.0)
+                  .toDouble();
+              final direction = math.atan2(
+                    widget.end.dy - widget.start.dy,
+                    widget.end.dx - widget.start.dx,
+                  ) +
+                  math.pi / 2;
+              return Stack(
+                children: [
+                  Positioned.fill(
+                    child: CustomPaint(
+                      painter: _ActionTrailPainter(
+                        start: widget.start,
+                        control: control,
+                        point: point,
+                        effect: widget.action.effect,
+                        progress: flightProgress,
+                      ),
+                      child: const SizedBox.expand(),
+                    ),
+                  ),
+                  if (progress < 0.70)
+                    Positioned(
+                      left: point.dx - 31,
+                      top: point.dy - 31,
+                      child: Opacity(
+                        opacity: (1 - (flightProgress - 0.78).clamp(0, 1))
+                            .toDouble(),
+                        child: Transform.rotate(
+                          angle: direction,
+                          child: Image.asset(
+                            'assets/images/action/${widget.action.imageAsset}',
+                            width: 62,
+                            height: 62,
+                            fit: BoxFit.contain,
+                            filterQuality: FilterQuality.high,
+                          ),
+                        ),
+                      ),
+                    ),
+                  if (progress >= 0.62)
+                    Positioned(
+                      left: widget.end.dx - 68,
+                      top: widget.end.dy - 68,
+                      width: 136,
+                      height: 136,
+                      child: CustomPaint(
+                        painter: _ActionImpactPainter(
+                          effect: widget.action.effect,
+                          progress: impactProgress,
+                        ),
+                      ),
+                    ),
+                ],
+              );
+            },
+          ),
+        ),
+      );
+}
+
+class _ActionTrailPainter extends CustomPainter {
+  const _ActionTrailPainter({
+    required this.start,
+    required this.control,
+    required this.point,
+    required this.effect,
+    required this.progress,
+  });
+
+  final Offset start;
+  final Offset control;
+  final Offset point;
+  final ActionEmojiEffect effect;
+  final double progress;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final color = switch (effect) {
+      ActionEmojiEffect.fire || ActionEmojiEffect.explosion =>
+        const Color(0xFFFF8A00),
+      ActionEmojiEffect.gunshot => const Color(0xFFFFF176),
+      ActionEmojiEffect.slash || ActionEmojiEffect.bite =>
+        const Color(0xFFFF334B),
+      ActionEmojiEffect.impact => const Color(0xFFFFD740),
+    };
+    final path = Path()
+      ..moveTo(start.dx, start.dy)
+      ..quadraticBezierTo(control.dx, control.dy, point.dx, point.dy);
+    canvas.drawPath(
+      path,
+      Paint()
+        ..color = color.withValues(
+          alpha: (0.25 + 0.55 * progress).clamp(0.0, 1.0).toDouble(),
+        )
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = effect == ActionEmojiEffect.gunshot ? 3 : 5
+        ..strokeCap = StrokeCap.round
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5),
+    );
+    if (effect == ActionEmojiEffect.gunshot) {
+      canvas.drawCircle(
+        start,
+        7 * (1 - progress),
+        Paint()
+          ..color = const Color(0xFFFFF176).withValues(alpha: 1 - progress)
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6),
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _ActionTrailPainter oldDelegate) =>
+      oldDelegate.point != point ||
+      oldDelegate.progress != progress ||
+      oldDelegate.effect != effect;
+}
+
+class _ActionImpactPainter extends CustomPainter {
+  const _ActionImpactPainter({required this.effect, required this.progress});
+
+  final ActionEmojiEffect effect;
+  final double progress;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (progress <= 0 || progress >= 1) return;
+    final center = size.center(Offset.zero);
+    final fade = 1 - progress;
+    final radius = 15 + progress * 43;
+    final isWarmEffect = effect == ActionEmojiEffect.fire ||
+        effect == ActionEmojiEffect.explosion;
+    final isRedEffect = effect == ActionEmojiEffect.slash ||
+        effect == ActionEmojiEffect.bite;
+
+    if (isWarmEffect) {
+      final rect = Rect.fromCircle(center: center, radius: radius);
+      canvas.drawCircle(
+        center,
+        radius,
+        Paint()
+          ..shader = RadialGradient(
+            colors: [
+              const Color(0xFFFFF59D).withValues(alpha: fade),
+              const Color(0xFFFF8F00).withValues(alpha: fade * 0.88),
+              const Color(0xFFE53935).withValues(alpha: fade * 0.36),
+              Colors.transparent,
+            ],
+            stops: const [0, 0.38, 0.72, 1],
+          ).createShader(rect),
+      );
+    }
+
+    final burstColor = isRedEffect
+        ? const Color(0xFFFF2948)
+        : effect == ActionEmojiEffect.gunshot
+            ? const Color(0xFFFFF176)
+            : const Color(0xFFFFD740);
+    final rayPaint = Paint()
+      ..color = burstColor.withValues(alpha: fade)
+      ..strokeWidth = isRedEffect ? 4 : 3.2
+      ..strokeCap = StrokeCap.round
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 1.2);
+    for (var ray = 0; ray < 10; ray++) {
+      final angle = ray * math.pi / 5 + progress * 0.4;
+      final inner = radius * 0.48;
+      final outer = radius * (0.88 + 0.18 * math.sin(ray.toDouble()));
+      canvas.drawLine(
+        center + Offset(math.cos(angle) * inner, math.sin(angle) * inner),
+        center + Offset(math.cos(angle) * outer, math.sin(angle) * outer),
+        rayPaint,
+      );
+    }
+
+    if (effect == ActionEmojiEffect.fire) {
+      for (var flame = 0; flame < 5; flame++) {
+        final x = center.dx + (flame - 2) * radius * 0.23;
+        final flameHeight = radius * (0.55 + (flame % 2) * 0.2);
+        final flameRect = Rect.fromCenter(
+          center: Offset(x, center.dy - flameHeight * 0.12),
+          width: radius * 0.3,
+          height: flameHeight,
+        );
+        canvas.drawOval(
+          flameRect,
+          Paint()
+            ..color = (flame.isEven
+                    ? const Color(0xFFFF5722)
+                    : const Color(0xFFFFC107))
+                .withValues(alpha: fade * 0.88),
+        );
+      }
+    } else if (isRedEffect) {
+      canvas.drawCircle(
+        center,
+        radius * 0.28,
+        Paint()..color = const Color(0xFFFF1744).withValues(alpha: fade * 0.5),
+      );
+      for (var drop = 0; drop < 4; drop++) {
+        final angle = drop * math.pi / 2 + 0.4;
+        canvas.drawCircle(
+          center + Offset(math.cos(angle), math.sin(angle)) * radius * 0.45,
+          3 + (drop % 2) * 2,
+          Paint()..color = const Color(0xFFD50032).withValues(alpha: fade),
+        );
+      }
+    } else {
+      canvas.drawCircle(
+        center,
+        radius * 0.17,
+        Paint()
+          ..color = Colors.white.withValues(alpha: fade)
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3),
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _ActionImpactPainter oldDelegate) =>
+      oldDelegate.progress != progress || oldDelegate.effect != effect;
 }
 
 class _GameControlTutorialStep {
@@ -3129,6 +3518,7 @@ class _FloatingAudioButton extends StatelessWidget {
     required this.icon,
     this.iconAsset,
     this.iconColor,
+    this.size = 40,
     required this.isEnabled,
     required this.onPressed,
   });
@@ -3137,6 +3527,7 @@ class _FloatingAudioButton extends StatelessWidget {
   final IconData icon;
   final String? iconAsset;
   final Color? iconColor;
+  final double size;
   final bool isEnabled;
   final VoidCallback onPressed;
 
@@ -3150,24 +3541,24 @@ class _FloatingAudioButton extends StatelessWidget {
             side: BorderSide(color: AppColors.gold, width: 1),
           ),
           child: SizedBox(
-            width: 40,
-            height: 40,
+            width: size,
+            height: size,
             child: IconButton(
               onPressed: onPressed,
               padding: EdgeInsets.zero,
-              constraints: const BoxConstraints.tightFor(width: 40, height: 40),
-              splashRadius: 19,
+              constraints: BoxConstraints.tightFor(width: size, height: size),
+              splashRadius: size / 2,
               icon: iconAsset == null
                   ? Icon(
                       icon,
                       color: iconColor ??
                           (isEnabled ? AppColors.gold : Colors.white54),
-                      size: 20,
+                      size: size * 0.5,
                     )
                   : Image.asset(
                       iconAsset!,
-                      width: 21,
-                      height: 21,
+                      width: size * 0.52,
+                      height: size * 0.52,
                       fit: BoxFit.contain,
                       color: iconColor ??
                           (isEnabled ? AppColors.gold : Colors.white54),

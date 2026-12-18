@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import 'action_emoji_data.dart';
 import 'mjolnir_icon.dart';
 import 'unicode_emoji_data.dart';
 
@@ -8,6 +9,7 @@ class EmojiPickerDialog extends StatefulWidget {
   const EmojiPickerDialog({super.key});
 
   static const categories = <String>[
+    'Arcade',
     'Smileys & Emotion',
     'Symbols',
     'Flags',
@@ -46,7 +48,9 @@ class _EmojiPickerDialogState extends State<EmojiPickerDialog> {
   Widget build(BuildContext context) {
     final screenHeight = MediaQuery.sizeOf(context).height;
     final category = EmojiPickerDialog.categories[_categoryIndex];
-    final emojis = unicodeEmojiByCategory[category]!;
+    final emojis = category == 'Arcade'
+        ? ActionEmoji.all.map((action) => action.wireValue).toList()
+        : unicodeEmojiByCategory[category]!;
     return Dialog(
       backgroundColor: Colors.transparent,
       insetPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 24),
@@ -375,6 +379,7 @@ class _EmojiTile extends StatelessWidget {
                 builder: (context, constraints) {
                   final emojiSize = (constraints.biggest.shortestSide * 0.72)
                       .clamp(34.0, 56.0);
+                  final action = ActionEmoji.fromWireValue(emoji);
                   return Stack(
                     fit: StackFit.expand,
                     children: [
@@ -436,13 +441,27 @@ class _EmojiTile extends StatelessWidget {
                       Center(
                         child: Padding(
                           padding: const EdgeInsets.all(4),
-                          child: FittedBox(
-                            fit: BoxFit.scaleDown,
-                            child: ShinyEmoji(
-                              emoji: emoji,
-                              size: emojiSize,
-                            ),
-                          ),
+                          child: action == null
+                              ? FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: ShinyEmoji(
+                                    emoji: emoji,
+                                    size: emojiSize,
+                                  ),
+                                )
+                              : Image.asset(
+                                  'assets/images/action/${action.imageAsset}',
+                                  width: emojiSize * 1.25,
+                                  height: emojiSize * 1.25,
+                                  fit: BoxFit.contain,
+                                  filterQuality: FilterQuality.high,
+                                  errorBuilder: (context, error, stackTrace) =>
+                                      Icon(
+                                    Icons.sports_martial_arts_rounded,
+                                    color: Colors.amberAccent,
+                                    size: emojiSize,
+                                  ),
+                                ),
                         ),
                       ),
                     ],

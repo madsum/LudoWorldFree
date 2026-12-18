@@ -20,6 +20,7 @@ class LudoBoardWidget extends StatefulWidget {
   final LudoColor? alertedPlayerColor;
   final Set<String> existingBuddyOrRequestPlayerIds;
   final ValueChanged<String>? onBuddyRequestTap;
+  final Map<LudoColor, GlobalKey> actionHomeKeys;
 
   const LudoBoardWidget({
     super.key,
@@ -31,6 +32,7 @@ class LudoBoardWidget extends StatefulWidget {
     this.alertedPlayerColor,
     this.existingBuddyOrRequestPlayerIds = const {},
     this.onBuddyRequestTap,
+    required this.actionHomeKeys,
   });
 
   @override
@@ -329,6 +331,7 @@ class _LudoBoardWidgetState extends State<LudoBoardWidget>
                       ..._buildFinishedPlayerCrowns(tileSize),
                       ..._buildEliminatedPlayerSigns(tileSize),
                       ..._buildCaptureFlame(tileSize),
+                      ..._buildActionHomeAnchors(tileSize),
                     ],
                   );
                 },
@@ -338,6 +341,27 @@ class _LudoBoardWidgetState extends State<LudoBoardWidget>
         ),
       ),
     );
+  }
+
+  List<Widget> _buildActionHomeAnchors(double tileSize) {
+    const homes = <LudoColor, Offset>{
+      LudoColor.red: Offset(1, 1),
+      LudoColor.green: Offset(10, 1),
+      LudoColor.yellow: Offset(10, 10),
+      LudoColor.blue: Offset(1, 10),
+    };
+    return [
+      for (final entry in homes.entries)
+        Positioned(
+          left: entry.value.dx * tileSize,
+          top: entry.value.dy * tileSize,
+          width: tileSize * 4,
+          height: tileSize * 4,
+          child: IgnorePointer(
+            child: SizedBox(key: widget.actionHomeKeys[entry.key]),
+          ),
+        ),
+    ];
   }
 
   List<Widget> _buildBellAlertText(double tileSize) {

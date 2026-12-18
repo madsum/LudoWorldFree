@@ -35,6 +35,15 @@ public class GameRoomWebSocketHandler extends TextWebSocketHandler {
     private static final Logger log = LoggerFactory.getLogger(GameRoomWebSocketHandler.class);
     private static final int MAX_MESSAGE_CHARS = 64_000;
     private static final long BELL_ALERT_COOLDOWN_MILLIS = 40_000;
+    private static final long ACTION_EMOJI_COOLDOWN_MILLIS = 30_000;
+    private static final Set<String> ACTION_EMOJI_IDS = Set.of(
+            "action:xm7-gun", "action:ak47-gun", "action:belgium-gun",
+            "action:bite", "action:bomb", "action:china-gun",
+            "action:dynamide-fire", "action:flying-kick", "action:grenade-fire",
+            "action:hammer", "action:kick", "action:knife", "action:pinch",
+            "action:punch", "action:revolver", "action:rocket", "action:rpg",
+            "action:sauer-gun", "action:scrach", "action:slap", "action:sword",
+            "action:missile");
     private static final long AUTO_PLAY_FAST_DELAY_MILLIS = 15_000;
     private static final int SEND_TIME_LIMIT_MILLIS = 10_000;
     private static final int SEND_BUFFER_SIZE_LIMIT_BYTES = 64 * 1024;
@@ -304,6 +313,7 @@ public class GameRoomWebSocketHandler extends TextWebSocketHandler {
                                     UUID playerId, JsonNode payload) {
         String emoji = payload.path("emoji").asText("");
         UUID targetPlayerId = parsePlayerId(payload.path("targetPlayerId").asText(null));
+        boolean actionEmoji = isActionEmoji(emoji);
         if (!isEmojiReaction(emoji) || targetPlayerId == null ||
                 targetPlayerId.equals(playerId)) {
             sendError(session, "INVALID_EMOJI", "Choose an emoji and a valid opponent.");
@@ -318,6 +328,23 @@ public class GameRoomWebSocketHandler extends TextWebSocketHandler {
                         "Choose an emoji and a valid opponent.");
                 return;
             }
+            if (actionEmoji) {
+                long now = System.currentTimeMillis();
+                Long lastActionAt = localRoom.lastActionEmojiAt.get(playerId);
+                if (lastActionAt != null
+                        && now - lastActionAt < ACTION_EMOJI_COOLDOWN_MILLIS) {
+                    int retryAfterSeconds = (int) Math.ceil(
+                            (ACTION_EMOJI_COOLDOWN_MILLIS - (now - lastActionAt)) / 1000.0);
+                    send(session, Map.of(
+                            "type", "error",
+                            "code", "ACTION_EMOJI_COOLDOWN",
+                            "message", "You can send another action emoji in "
+                                    + retryAfterSeconds + " seconds.",
+                            "retryAfterSeconds", retryAfterSeconds));
+                    return;
+                }
+                localRoom.lastActionEmojiAt.put(playerId, now);
+            }
             Map<String, Object> reaction = Map.of(
                     "type", "emoji_reaction",
                     "playerId", playerId.toString(),
@@ -328,6 +355,7 @@ public class GameRoomWebSocketHandler extends TextWebSocketHandler {
     }
 
     private static boolean isEmojiReaction(String emoji) {
+        if (isActionEmoji(emoji)) return true;
         if ("mjolnir".equals(emoji)) return true;
         if (emoji == null || emoji.isBlank()
                 || emoji.codePointCount(0, emoji.length()) > 16) {
@@ -359,6 +387,10 @@ public class GameRoomWebSocketHandler extends TextWebSocketHandler {
             return false;
         }
         return hasEmojiSymbol || hasKeycap;
+    }
+
+    private static boolean isActionEmoji(String value) {
+        return ACTION_EMOJI_IDS.contains(value);
     }
 
     private void requestDiceTimerStop(WebSocketSession session, LocalRoom localRoom,
@@ -1098,6 +1130,7 @@ public class GameRoomWebSocketHandler extends TextWebSocketHandler {
         private boolean readyNotified;
         private long lastChatEventId;
         private final Map<UUID, Long> lastBellAlertAt = new ConcurrentHashMap<>();
+        private final Map<UUID, Long> lastActionEmojiAt = new ConcurrentHashMap<>();
         private String automaticPlayFastTurnKey;
         private long automaticPlayFastStartedAt;
         private long automaticPlayFastLastSentAt;

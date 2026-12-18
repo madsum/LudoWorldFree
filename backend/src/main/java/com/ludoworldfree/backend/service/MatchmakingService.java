@@ -533,6 +533,19 @@ public class MatchmakingService {
                         && !room.isAbandoned(now));
     }
 
+    @Transactional(readOnly = true)
+    public boolean arePlayersInSameActiveRoom(UUID playerId, UUID otherPlayerId) {
+        if (playerId == null || otherPlayerId == null || playerId.equals(otherPlayerId)) {
+            return false;
+        }
+        Instant now = Instant.now();
+        return roomRepository.findActiveForPlayer(playerId, ACTIVE_STATUSES).stream()
+                .anyMatch(room -> !room.isAbandoned(now)
+                        && room.contains(otherPlayerId)
+                        && !room.isLeft(playerId)
+                        && !room.isLeft(otherPlayerId));
+    }
+
     @Transactional
     public void leaveActiveRoomsForBuddyGame(UUID requesterId, UUID targetId) {
         Map<UUID, List<OnlineMatchRoom>> roomsByPlayer = new LinkedHashMap<>();
