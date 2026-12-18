@@ -1,0 +1,17 @@
+.gcloudignore
+.git
+.gitignore
+#!include:.gitignore
+
+# The backend image is built from backend/ and admin-portal/ only.
+/mobile/**
+/ludo-world-admin/**
+/marketing-video/**
+
+# Exclude generated build output and local dependency caches.
+**/build/**
+**/.dart_tool/**
+**/target/**
+**/node_modules/**
+**/dist/**
+**/coverage/**
